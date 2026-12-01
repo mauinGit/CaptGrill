@@ -1,6 +1,8 @@
 import prisma from '@/lib/prisma';
 import { apiResponse, apiError } from '@/lib/utils';
 import { calculateGaji } from '@/lib/logic/payroll';
+import { getAttendanceConfig } from '@/lib/attendanceConfig';
+import { totalPotonganTelat } from '@/lib/logic/keterlambatan';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -61,6 +63,16 @@ export async function POST(request) {
     if (!year || !month) {
       return apiError('Format periode tidak valid (gunakan YYYY-MM)', 400);
     }
+    // Satu karyawan hanya boleh punya satu data gaji per bulan
+    const sudahAda = await prisma.salary.findFirst({
+      where: { userId: parsedUserId, period },
+      select: { id: true },
+    });
+    if (sudahAda) {
+      const namaBulan = new Date(year, month - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+      return apiError(`Gaji ${userExists.name} untuk ${namaBulan} sudah dihitung. Cek daftar gaji di bawah.`, 409);
+    }
+
     const startDate = new Date(year, month - 1, 1);
     const endDate = new Date(year, month, 0);
 
@@ -71,7 +83,7 @@ export async function POST(request) {
         date: { gte: startDate, lte: endDate },
         status: 'VALID',
       },
-      select: { purpose: true, status: true },
+      select: { purpose: true, status: true, clockIn: true },
     });
 
     // Map Prisma fields to logic function format:
@@ -89,16 +101,21 @@ export async function POST(request) {
       bonus: parsedBonus,
     });
 
+    // Potongan telat dari absensi Shift 1/Shift 2 yang valid (Buat Bahan tidak dihitung)
+    const telat = totalPotonganTelat(attendanceRecords, getAttendanceConfig());
+    const totalSetelahPotongan = Math.max(0, gajiResult.total - telat.latePenalty);
+
     const totalDays = gajiResult.jumlahShift + gajiResult.jumlahProduksi;
     const dailyRate = parsedShiftRate || parsedProduksiRate;
 
     const salary = await prisma.salary.create({
       data: {
         userId: parsedUserId,
-        period, totalDays, dailyRate, totalSalary: gajiResult.total,
+        period, totalDays, dailyRate, totalSalary: totalSetelahPotongan,
         shiftDays: gajiResult.jumlahShift, shiftRate: parsedShiftRate, gajiShift: gajiResult.gajiShift,
         produksiDays: gajiResult.jumlahProduksi, produksiRate: parsedProduksiRate, gajiProduksi: gajiResult.gajiProduksi,
         bonus: parsedBonus, bonusNote: bonusNote || null,
+        lateMinutes: telat.lateMinutes, latePenalty: telat.latePenalty,
         status: 'DRAFT',
       },
       include: { user: { select: { name: true } } },
@@ -110,7 +127,7 @@ export async function POST(request) {
         data: {
           userId: parseInt(reqUserId),
           action: 'CREATE_SALARY',
-          detail: `Menghitung gaji ${salary.user.name} periode ${period}: Total=Rp${gajiResult.total}`,
+          detail: `Menghitung gaji ${salary.user.name} periode ${period}: Total=Rp${totalSetelahPotongan}${telat.latePenalty ? ` (potongan telat Rp${telat.latePenalty}, ${telat.lateMinutes} menit)` : ''}`,
         },
       });
     }

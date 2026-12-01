@@ -15,7 +15,7 @@ export async function PUT(request, { params }) {
         ...(unit && { unit }),
         ...(minStock !== undefined && { minStock: parseFloat(minStock) }),
         ...(category !== undefined && { category: category || null }),
-        // NOTE: stock is intentionally NOT updated here - use PATCH for restock
+        // NOTE: stok tidak diubah di sini, pakai PATCH (tambah / koreksi stok)
       },
     });
 
@@ -37,21 +37,42 @@ export async function PUT(request, { params }) {
   }
 }
 
-// RESTOCK ingredient - adds to existing stock (not replace)
+// UBAH STOK
+// - { addStock }            → tambah stok (restock), harus > 0
+// - { setStock }            → ubah stok ke jumlah baru (boleh lebih besar/kecil, minimal 0)
 export async function PATCH(request, { params }) {
   try {
     const { id } = await params;
     const body = await request.json();
-    const { addStock } = body;
-
-    if (addStock === undefined || isNaN(parseFloat(addStock)) || parseFloat(addStock) <= 0) {
-      return apiError('Jumlah tambah stok harus lebih dari 0', 400);
-    }
+    const { addStock, setStock } = body;
+    const isCorrection = setStock !== undefined && setStock !== null && setStock !== '';
 
     const current = await prisma.ingredient.findUnique({ where: { id: parseInt(id) } });
     if (!current) return apiError('Bahan tidak ditemukan', 404);
 
-    const newStock = parseFloat(current.stock) + parseFloat(addStock);
+    const before = parseFloat(current.stock);
+    let newStock;
+    let detail;
+    let action;
+
+    if (isCorrection) {
+      newStock = parseFloat(setStock);
+      if (!Number.isFinite(newStock) || newStock < 0) {
+        return apiError('Jumlah stok tidak boleh kurang dari 0', 400);
+      }
+      const diff = newStock - before;
+      const diffText = diff === 0 ? 'tidak berubah' : diff > 0 ? `bertambah ${diff}` : `berkurang ${Math.abs(diff)}`;
+      action = 'ADJUST_STOCK';
+      detail = `Ubah stok ${current.name}: ${before} → ${newStock} ${current.unit} (${diffText})`;
+    } else {
+      const amount = parseFloat(addStock);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return apiError('Jumlah tambah stok harus lebih dari 0', 400);
+      }
+      newStock = before + amount;
+      action = 'RESTOCK_INGREDIENT';
+      detail = `Restock bahan: ${current.name} +${amount} ${current.unit} (total: ${newStock} ${current.unit})`;
+    }
 
     const ingredient = await prisma.ingredient.update({
       where: { id: parseInt(id) },
@@ -61,37 +82,71 @@ export async function PATCH(request, { params }) {
     const userId = request.headers.get('x-user-id');
     if (userId) {
       await prisma.log.create({
-        data: {
-          userId: parseInt(userId),
-          action: 'RESTOCK_INGREDIENT',
-          detail: `Restock bahan: ${ingredient.name} +${addStock} ${ingredient.unit} (total: ${newStock} ${ingredient.unit})`,
-        },
+        data: { userId: parseInt(userId), action, detail },
       });
     }
 
     return apiResponse(ingredient);
   } catch (error) {
-    console.error('Restock ingredient error:', error);
-    return apiError('Gagal melakukan restock', 500);
+    console.error('Update stock error:', error);
+    return apiError('Gagal mengubah stok', 500);
   }
 }
 
-// DELETE ingredient
+// HAPUS BAHAN
+// - Bahan yang menjadi HASIL resep tidak bisa dihapus sebelum resepnya dihapus.
+// - Bahan yang dipakai di komposisi menu/resep butuh konfirmasi (?force=1),
+//   karena ikut terhapus dari komposisi tersebut.
 export async function DELETE(request, { params }) {
   try {
     const { id } = await params;
-    
-    const ingredient = await prisma.ingredient.delete({
-      where: { id: parseInt(id) },
+    const ingredientId = parseInt(id);
+    const force = new URL(request.url).searchParams.get('force') === '1';
+
+    const ingredient = await prisma.ingredient.findUnique({
+      where: { id: ingredientId },
+      include: {
+        recipes: { select: { name: true } },
+        menuIngredients: { select: { menu: { select: { name: true } } } },
+        recipeCompositions: { select: { recipe: { select: { name: true } } } },
+      },
     });
+    if (!ingredient) return apiError('Bahan tidak ditemukan', 404);
+
+    if (ingredient.recipes.length > 0) {
+      const names = ingredient.recipes.map((r) => r.name).join(', ');
+      return apiError(
+        `"${ingredient.name}" adalah hasil dari resep ${names}. Hapus resep tersebut dulu di menu Pembuatan Bahan, lalu hapus bahan ini.`,
+        409
+      );
+    }
+
+    const menus = [...new Set(ingredient.menuIngredients.map((m) => m.menu.name))];
+    const recipes = [...new Set(ingredient.recipeCompositions.map((c) => c.recipe.name))];
+    if (!force && (menus.length > 0 || recipes.length > 0)) {
+      return Response.json(
+        {
+          error: `"${ingredient.name}" masih dipakai di menu atau resep.`,
+          needsConfirm: true,
+          usedIn: { menus, recipes },
+        },
+        { status: 409 }
+      );
+    }
+
+    await prisma.ingredient.delete({ where: { id: ingredientId } });
 
     const userId = request.headers.get('x-user-id');
     if (userId) {
+      const usage = [
+        menus.length ? `menu: ${menus.join(', ')}` : '',
+        recipes.length ? `resep: ${recipes.join(', ')}` : '',
+      ].filter(Boolean).join('; ');
       await prisma.log.create({
         data: {
           userId: parseInt(userId),
           action: 'DELETE_INGREDIENT',
-          detail: `Menghapus bahan: ${ingredient.name}`,
+          detail: `Menghapus bahan: ${ingredient.name}${usage ? ` (ikut dihapus dari ${usage})` : ''}`,
         },
       });
     }

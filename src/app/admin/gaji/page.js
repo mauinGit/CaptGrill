@@ -79,6 +79,11 @@ export default function GajiPage() {
 
   const currentPeriod = new Date().toISOString().substring(0, 7);
 
+  // Gaji karyawan & bulan yang dipilih sudah pernah dihitung?
+  const gajiGanda = form.userId && form.period
+    ? salaries.find((s) => String(s.userId) === String(form.userId) && s.period === form.period)
+    : null;
+
   return (
     <div className="animate-fade-in">
       <div className="navbar">
@@ -249,6 +254,12 @@ export default function GajiPage() {
                     <strong style={{ color: 'var(--primary)' }}>{formatCurrency(detailData.bonus)}</strong>
                   </div>
                 )}
+                {(detailData.latePenalty || 0) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', color: 'var(--danger)' }}>
+                    <span><Icon name="alert" /> Potongan Telat ({detailData.lateMinutes} menit)</span>
+                    <strong>-{formatCurrency(detailData.latePenalty)}</strong>
+                  </div>
+                )}
                 <div style={{ borderTop: '2px solid var(--border)', paddingTop: '8px', display: 'flex', justifyContent: 'space-between', fontSize: '16px' }}>
                   <strong>Total Gaji</strong>
                   <strong style={{ color: 'var(--success)' }}>{formatCurrency(detailData.totalSalary)}</strong>
@@ -285,10 +296,18 @@ export default function GajiPage() {
             <div className="form-group">
               <label className="form-label">Periode (Bulan)</label>
               <input type="month" className="form-input" value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} required />
+              {gajiGanda && (
+                <p style={{ display: 'flex', gap: '6px', alignItems: 'flex-start', marginTop: '8px', fontSize: '12px', fontWeight: 600, color: 'var(--danger)' }}>
+                  <Icon name="alert" /> Gaji {gajiGanda.user?.name || 'karyawan ini'} untuk {new Date(`${form.period}-01T00:00:00`).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} sudah dihitung. Pilih bulan lain.
+                </p>
+              )}
             </div>
 
             <div style={{ background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-md)', padding: '16px', marginTop: '8px' }}>
-              <p style={{ fontSize: '13px', fontWeight: '600', marginBottom: '12px', color: 'var(--text-primary)' }}><Icon name="coins" /> Komponen Gaji</p>
+              <p style={{ fontSize: '13px', fontWeight: '600', marginBottom: '4px', color: 'var(--text-primary)' }}><Icon name="coins" /> Komponen Gaji</p>
+              <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '12px' }}>
+                Potongan telat dihitung otomatis dari absensi Shift 1 dan Shift 2: Rp1.000 per menit setelah jam masuk, maksimal Rp15.000 per absen.
+              </p>
               <div className="form-row">
                 <div className="form-group">
                   <label className="form-label"><Icon name="clock" /> Rate Shift / Hari (Rp)</label>
@@ -313,7 +332,7 @@ export default function GajiPage() {
           </div>
           <div className="modal-footer">
             <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>Batal</button>
-            <button type="submit" className="btn btn-primary"><Icon name="coins" /> Hitung</button>
+            <button type="submit" className="btn btn-primary" disabled={!!gajiGanda}><Icon name="coins" /> Hitung</button>
           </div>
         </form>
       </Modal>

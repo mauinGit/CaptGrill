@@ -165,6 +165,9 @@ model Salary {
   gajiProduksi  Int          @default(0)
   bonus         Int          @default(0)
   bonusNote     String?      @db.VarChar(255)
+  // Potongan keterlambatan (Shift 1/Shift 2): total menit telat & total potongan (Rp)
+  lateMinutes   Int          @default(0)
+  latePenalty   Int          @default(0)
   status        SalaryStatus @default(DRAFT)
   createdAt     DateTime     @default(now())
 
