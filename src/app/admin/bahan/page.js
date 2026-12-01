@@ -48,7 +48,8 @@ export default function BahanPage() {
   const [editForm, setEditForm] = useState({ name: '', unit: '', minStock: '', category: '' });
   const [addForm, setAddForm] = useState({ name: '', unit: 'pcs', stock: '', minStock: '', category: '' });
   const [isAdding, setIsAdding] = useState(false);
-  const [restockAmount, setRestockAmount] = useState('');
+  // Jumlah stok baru di modal "Ubah Stok" (bisa lebih besar atau lebih kecil dari stok sekarang)
+  const [actualStock, setActualStock] = useState('');
   const [copyText, setCopyText] = useState('');
 
   const fetchData = async () => {
@@ -104,7 +105,7 @@ export default function BahanPage() {
 
   const openRestock = (item) => {
     setSelectedItem(item);
-    setRestockAmount('');
+    setActualStock(String(parseFloat(item.stock)));
     setRestockModal(true);
     setActionSheetItem(null);
   };
@@ -155,28 +156,58 @@ export default function BahanPage() {
 
   const handleRestock = async (e) => {
     e.preventDefault();
-    const amount = parseFloat(restockAmount);
-    if (!amount || amount <= 0) { toast.error('Jumlah harus lebih dari 0'); return; }
+    const value = parseFloat(actualStock);
+    if (actualStock === '' || !Number.isFinite(value) || value < 0) {
+      toast.error('Isi jumlah stok (minimal 0)');
+      return;
+    }
     const res = await fetch(`/api/bahan/${selectedItem.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ addStock: amount }),
+      body: JSON.stringify({ setStock: value }),
     });
     if (res.ok) { toast.success(`Stok ${selectedItem.name} berhasil diperbarui`); setRestockModal(false); fetchData(); }
-    else { const d = await res.json(); toast.error(d.error || 'Gagal restock'); }
+    else { const d = await res.json().catch(() => ({})); toast.error(d.error || 'Gagal mengubah stok'); }
   };
 
   const handleDelete = async (id, name) => {
     setActionSheetItem(null);
     if (!confirm(`Yakin ingin menghapus bahan "${name}"?`)) return;
-    const res = await fetch(`/api/bahan/${id}`, { method: 'DELETE' });
+    let res = await fetch(`/api/bahan/${id}`, { method: 'DELETE' });
+    let data = await res.json().catch(() => ({}));
+
+    // Masih dipakai di menu/resep: tampilkan di mana saja, lalu minta konfirmasi sekali lagi
+    if (res.status === 409 && data.needsConfirm) {
+      const parts = [];
+      if (data.usedIn?.menus?.length) parts.push(`Menu: ${data.usedIn.menus.join(', ')}`);
+      if (data.usedIn?.recipes?.length) parts.push(`Resep: ${data.usedIn.recipes.join(', ')}`);
+      const ok = confirm(
+        [
+          `"${name}" masih dipakai di:`,
+          ...parts,
+          '',
+          'Kalau dihapus, bahan ini juga hilang dari komposisi di atas. Tetap hapus?',
+        ].join('\n')
+      );
+      if (!ok) return;
+      res = await fetch(`/api/bahan/${id}?force=1`, { method: 'DELETE' });
+      data = await res.json().catch(() => ({}));
+    }
+
     if (res.ok) { toast.success('Bahan berhasil dihapus'); fetchData(); }
-    else toast.error('Gagal menghapus bahan');
+    else toast.error(data.error || 'Gagal menghapus bahan');
   };
 
-  const newStockPreview = selectedItem
-    ? (parseFloat(selectedItem.stock) + (parseFloat(restockAmount) || 0)).toFixed(2)
-    : '0';
+  const currentStock = selectedItem ? parseFloat(selectedItem.stock) : 0;
+  const formatStock = (v) => Number(v).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+  const actualStockNum = parseFloat(actualStock);
+  const stockValid = actualStock !== '' && Number.isFinite(actualStockNum) && actualStockNum >= 0;
+  const stockDiff = stockValid ? actualStockNum - currentStock : 0;
+  // Tombol - / + di samping isian stok
+  const stepStock = (delta) => {
+    const base = Number.isFinite(actualStockNum) ? actualStockNum : currentStock;
+    setActualStock(String(Math.max(0, Math.round((base + delta) * 100) / 100)));
+  };
 
   // Render form fields for Add / Edit
   const renderAddEditFields = () => (
@@ -262,7 +293,7 @@ export default function BahanPage() {
           color: 'var(--text-secondary)',
           marginTop: '8px',
         }}>
-          <Icon name="lightbulb" /> <strong>Stok tidak diubah di sini.</strong> Untuk menambah stok, gunakan tombol <strong><Icon name="box" /> Restock</strong>.
+          <Icon name="lightbulb" /> <strong>Stok tidak diubah di sini.</strong> Untuk menambah atau mengoreksi stok, gunakan tombol <strong><Icon name="box" /> Ubah Stok</strong>.
         </div>
       )}
     </>
@@ -428,7 +459,7 @@ export default function BahanPage() {
                               className="btn btn-sm icon-btn"
                               style={{ background: 'var(--primary-glow)', color: 'var(--primary)', border: '1px solid rgba(35,114,39,0.2)' }}
                               onClick={() => openRestock(item)}
-                              title="Restock / tambah stok"
+                              title="Ubah stok (tambah / koreksi)"
                             ><Icon name="box" /></button>
                             <button
                               className="btn btn-danger btn-sm icon-btn"
@@ -521,7 +552,7 @@ export default function BahanPage() {
                 onClick={() => openRestock(actionSheetItem)}
                 style={{ justifyContent: 'center' }}
               >
-                <Icon name="box" /> Restock Stok
+                <Icon name="box" /> Ubah Stok
               </button>
               <button
                 className="btn btn-secondary"
@@ -619,9 +650,9 @@ export default function BahanPage() {
         </Modal>
       )}
 
-      {/* Restock Modal */}
+      {/* Ubah Stok: tambah (restock) atau koreksi ke jumlah sebenarnya */}
       {restockModal && selectedItem && (
-        <Modal isOpen={restockModal} onClose={() => setRestockModal(false)} title={`Restock Stok: ${selectedItem.name}`}>
+        <Modal isOpen={restockModal} onClose={() => setRestockModal(false)} title={`Ubah Stok: ${selectedItem.name}`}>
           <form onSubmit={handleRestock}>
             <div className="modal-body">
               <div style={{
@@ -636,61 +667,58 @@ export default function BahanPage() {
                 <div>
                   <div style={{ fontSize: '11px', color: 'var(--text-tertiary)', textTransform: 'uppercase' }}>Stok Saat Ini</div>
                   <div style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-primary)' }}>
-                    {parseFloat(selectedItem.stock)} {selectedItem.unit}
+                    {formatStock(currentStock)} {selectedItem.unit}
                   </div>
                 </div>
                 <StockBadge stock={selectedItem.stock} minStock={selectedItem.minStock} />
               </div>
 
               <div className="form-group">
-                <label className="form-label">Tambah Stok ({selectedItem.unit}) *</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  className="form-input"
-                  value={restockAmount}
-                  onChange={(e) => setRestockAmount(e.target.value)}
-                  placeholder="0"
-                  required
-                  autoFocus
-                />
-              </div>
-
-              {/* Quick Add Buttons */}
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-                {[5, 10, 25, 50].map((val) => (
+                <label className="form-label" htmlFor="stok-baru">Jumlah Stok ({selectedItem.unit})</label>
+                <div className="stock-stepper">
                   <button
-                    key={val}
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setRestockAmount(val.toString())}
-                    style={{ flex: 1 }}
+                    className="stock-step-btn"
+                    onClick={() => stepStock(-1)}
+                    disabled={!(actualStockNum > 0)}
+                    aria-label="Kurangi 1"
                   >
-                    +{val}
+                    <Icon name="minus" />
                   </button>
-                ))}
+                  <input
+                    id="stok-baru"
+                    type="number"
+                    step="any"
+                    min="0"
+                    inputMode="decimal"
+                    className="form-input stock-step-input"
+                    value={actualStock}
+                    onChange={(e) => setActualStock(e.target.value)}
+                    onFocus={(e) => e.target.select()}
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    className="stock-step-btn"
+                    onClick={() => stepStock(1)}
+                    aria-label="Tambah 1"
+                  >
+                    <Icon name="plus" />
+                  </button>
+                </div>
               </div>
 
-              {/* Real-time Preview */}
-              {parseFloat(restockAmount) > 0 && (
-                <div style={{
-                  padding: '10px 14px',
-                  background: 'var(--primary-glow)',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid rgba(35,114,39,0.2)',
-                  fontSize: '13px',
-                  color: 'var(--primary)',
-                  fontWeight: '600',
-                  textAlign: 'center',
-                }}>
-                  Stok setelah update: {newStockPreview} {selectedItem.unit}
+              {stockValid && stockDiff !== 0 && (
+                <div className={`stock-preview${stockDiff < 0 ? ' down' : ''}`}>
+                  {formatStock(currentStock)} → <strong>{formatStock(actualStockNum)} {selectedItem.unit}</strong>
+                  {' '}({stockDiff > 0 ? `bertambah ${formatStock(stockDiff)}` : `berkurang ${formatStock(Math.abs(stockDiff))}`})
                 </div>
               )}
             </div>
             <div className="modal-footer">
               <button type="button" className="btn btn-secondary" onClick={() => setRestockModal(false)}>Batal</button>
-              <button type="submit" className="btn btn-primary" disabled={!parseFloat(restockAmount)}>
-                ✓ Confirm Restock
+              <button type="submit" className="btn btn-primary" disabled={!stockValid || stockDiff === 0}>
+                <Icon name="check" /> Simpan
               </button>
             </div>
           </form>

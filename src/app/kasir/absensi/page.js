@@ -37,6 +37,8 @@ export default function AbsensiKasirPage() {
   });
   // { storeLat, storeLng, maxDistance } dari env server
   const [geoConfig, setGeoConfig] = useState(null);
+  // Satu orang pegang Shift 1 & Shift 2 sekaligus
+  const [doubleShift, setDoubleShift] = useState(false);
 
   // Ambil pengaturan lokasi absensi dari server
   useEffect(() => {
@@ -189,12 +191,25 @@ export default function AbsensiKasirPage() {
       const res = await fetch('/api/absensi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ photo, latitude: location.latitude, longitude: location.longitude, purpose }),
+        body: JSON.stringify({
+          photo,
+          latitude: location.latitude,
+          longitude: location.longitude,
+          purpose,
+          doubleShift: purpose === 'Shift 1' && doubleShift,
+        }),
       });
       const data = await res.json();
       if (res.ok) {
-        toast.success(`Absensi ${purpose} berhasil!`);
-        setAttendances((prev) => ({ ...prev, [purpose]: { clockIn: new Date().toISOString(), purpose } }));
+        const label = data.shift2 ? 'Shift 1 dan Shift 2' : purpose;
+        if (data.lateMinutes > 0) {
+          toast.warning(`Absensi ${label} tercatat. Terlambat ${data.lateMinutes} menit, potongan gaji Rp${Number(data.latePenalty).toLocaleString('id-ID')}.`);
+        } else {
+          toast.success(`Absensi ${label} berhasil, tepat waktu!`);
+        }
+        const { shift2, ...shift1 } = data;
+        setAttendances((prev) => ({ ...prev, [purpose]: shift1, ...(shift2 ? { 'Shift 2': shift2 } : {}) }));
+        setDoubleShift(false);
         setPhoto(null);
         setLocation(null);
         setLocationStatus(null);
@@ -428,6 +443,16 @@ export default function AbsensiKasirPage() {
                     {new Date(att.clockIn).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                   </div>
                 )}
+                {done && att?.lateMinutes > 0 && (
+                  <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--danger)', marginTop: '2px' }}>
+                    Telat {att.lateMinutes} menit
+                  </div>
+                )}
+                {!done && geoConfig?.shiftStart?.[p.value] && (
+                  <div style={{ fontSize: '10px', color: 'var(--text-tertiary)', marginTop: '2px' }}>
+                    Masuk {geoConfig.shiftStart[p.value].replace(':', '.')}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -465,6 +490,21 @@ export default function AbsensiKasirPage() {
             );
           })}
         </div>
+
+        {/* Satu orang pegang Shift 1 & Shift 2: cukup absen sekali pagi, dihitung 2 shift */}
+        {purpose === 'Shift 1' && !hasAttended('Shift 1') && !hasAttended('Shift 2') && (
+          <label className={`double-shift${doubleShift ? ' checked' : ''}`}>
+            <input
+              type="checkbox"
+              checked={doubleShift}
+              onChange={(e) => setDoubleShift(e.target.checked)}
+            />
+            <span>
+              <strong>Hari ini saya pegang Shift 1 dan Shift 2</strong>
+              <small>Tidak perlu absen lagi jam {geoConfig?.shiftStart?.['Shift 2']?.replace(':', '.') || '15.00'}. Gaji dihitung 2 shift.</small>
+            </span>
+          </label>
+        )}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
@@ -695,7 +735,7 @@ export default function AbsensiKasirPage() {
               disabled={!isFormReady || submitting || hasAttended(purpose)}
               style={{ padding: '14px', fontSize: '15px', fontWeight: '700' }}
             >
-              {submitting ? 'Memproses...' : `Kirim Absensi ${purpose}`}
+              {submitting ? 'Memproses...' : `Kirim Absensi ${purpose === 'Shift 1' && doubleShift ? 'Shift 1 + Shift 2' : purpose}`}
             </button>
             {!photo && <p style={{ fontSize: '11px', color: 'var(--text-tertiary)', textAlign: 'center', marginTop: '6px' }}>Ambil foto terlebih dahulu</p>}
             {photo && locationStatus !== 'valid' && <p style={{ fontSize: '11px', color: 'var(--text-tertiary)', textAlign: 'center', marginTop: '6px' }}>Ambil lokasi GPS terlebih dahulu</p>}

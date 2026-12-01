@@ -166,6 +166,13 @@ export default function AbsensiAdminPage() {
                       {/* Jam Masuk */}
                       <td style={{ fontWeight: '600', fontSize: '13px', color: 'var(--text-secondary)' }}>
                         {a.clockIn ? new Date(a.clockIn).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : 'Belum ada'}
+                        {a.lateMinutes > 0 && (
+                          <div>
+                            <span className="badge badge-danger" style={{ fontSize: '11px', marginTop: '4px', whiteSpace: 'nowrap' }} title={`Potongan Rp${Number(a.latePenalty).toLocaleString('id-ID')}`}>
+                              <Icon name="clock" /> Telat {a.lateMinutes} menit
+                            </span>
+                          </div>
+                        )}
                       </td>
 
                       {/* Jam Keluar */}
@@ -281,6 +288,13 @@ export default function AbsensiAdminPage() {
                         Jam: {a.clockIn ? new Date(a.clockIn).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : 'Belum ada'}
                       </span>
                     </div>
+                    {a.lateMinutes > 0 && (
+                      <div style={{ marginTop: '6px' }}>
+                        <span className="badge badge-danger" style={{ fontSize: '11px' }}>
+                          <Icon name="clock" /> Telat {a.lateMinutes} menit · potongan Rp{Number(a.latePenalty).toLocaleString('id-ID')}
+                        </span>
+                      </div>
+                    )}
 
                     {isDitolak && a.rejectReason && (
                       <div style={{ fontSize: '11px', color: 'var(--danger)', marginTop: '4px' }}>
