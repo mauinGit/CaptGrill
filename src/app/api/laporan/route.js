@@ -20,8 +20,8 @@ export async function GET(request) {
     const endDate = new Date(to);
     endDate.setHours(23, 59, 59, 999);
 
-    // Get income from transactions
-    const transactions = await prisma.transaction.findMany({
+    // Semua transaksi periode ini (penjualan + makan karyawan)
+    const allTransactions = await prisma.transaction.findMany({
       where: {
         createdAt: { gte: startDate, lte: endDate },
         status: 'COMPLETED',
@@ -29,11 +29,19 @@ export async function GET(request) {
       include: {
         user: { select: { name: true } },
         details: {
-          include: { menu: { select: { name: true } } },
+          include: {
+            menu: { select: { name: true } },
+            extras: { select: { name: true, price: true, quantity: true } },
+          },
         },
       },
       orderBy: { createdAt: 'desc' },
     });
+
+    const transactions = allTransactions;
+    // Transaksi yang diberi diskon (makan karyawan, keluarga, promo, dll) ditampilkan terpisah
+    const discountedTransactions = allTransactions.filter((t) => t.discount > 0);
+    const totalDiscount = discountedTransactions.reduce((sum, t) => sum + t.discount, 0);
 
     const totalIncome = transactions.reduce((sum, t) => sum + t.finalPrice, 0);
 
@@ -66,6 +74,8 @@ export async function GET(request) {
       profit: totalIncome - totalExpense,
       paymentBreakdown,
       transactions,
+      discountedTransactions,
+      totalDiscount,
       expenses,
     });
   } catch (error) {

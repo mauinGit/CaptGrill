@@ -21,6 +21,13 @@ export async function GET(request) {
         menuIngredients: {
           include: { ingredient: true },
         },
+        extras: {
+          include: {
+            extra: {
+              include: { ingredients: { include: { ingredient: { select: { stock: true } } } } },
+            },
+          },
+        },
       },
       orderBy: { name: 'asc' },
     });
@@ -36,7 +43,19 @@ export async function GET(request) {
       for (const mi of (menu.menuIngredients || [])) {
         currentStock[String(mi.ingredientId)] = Number(mi.ingredient?.stock ?? 0);
       }
-      return { ...menu, isStockSufficient: isMenuAvailable(composition, currentStock) };
+      // Extra yang bisa dipilih di POS (tersedia), dengan info stok bahan cukup untuk 1 porsi
+      const availableExtras = (menu.extras || [])
+        .map((me) => me.extra)
+        .filter((ex) => ex && ex.isAvailable)
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+        .map((ex) => ({
+          id: ex.id,
+          name: ex.name,
+          price: ex.price,
+          isStockSufficient: ex.ingredients.every((ei) => Number(ei.ingredient?.stock ?? 0) >= Number(ei.quantity)),
+        }));
+      const { extras, ...rest } = menu;
+      return { ...rest, extraIds: extras.map((me) => me.extraId), availableExtras, isStockSufficient: isMenuAvailable(composition, currentStock) };
     });
 
     return apiResponse(menusWithStock);

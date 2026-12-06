@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { formatCurrency, formatDate } from '@/lib/utils';
-import Modal from '@/components/Modal';
+import DetailPesananModal from '@/components/DetailPesananModal';
 import Icon from '@/components/Icon';
+import { formatExtras } from '@/lib/logic/extras';
 
 // Shift time helper: Shift 1 = 06:00-15:00, Shift 2 = 15:00-06:00
 function getTransactionShift(createdAt) {
@@ -44,6 +45,12 @@ export default function RiwayatPage() {
     }
   });
 
+  // Ringkas isi pesanan: "Sloppy Burger (+ Telur), Es Teh x2"
+  const itemSummary = (t) =>
+    (t.details || [])
+      .map((d) => `${d.menu?.name || 'Item'}${d.extras?.length ? ` (+ ${formatExtras(d.extras)})` : ''}${d.quantity > 1 ? ` x${d.quantity}` : ''}`)
+      .join(', ');
+
   return (
     <div className="animate-fade-in">
       <div className="navbar">
@@ -54,50 +61,48 @@ export default function RiwayatPage() {
       </div>
 
       {transactions.length > 0 && (
-        <>
-          <div className="summary-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-            <div className="summary-card">
-              <div className="summary-card-icon orange hide-mobile"><Icon name="cart" /></div>
-              <div className="summary-card-info">
-                <h3>Total Transaksi</h3>
-                <div className="value">{filteredTransactions.length}</div>
+        <div className="card history-summary">
+          <div className="history-stats">
+            <div className="history-stat">
+              <span className="history-stat-icon"><Icon name="cart" /></span>
+              <div>
+                <div className="history-stat-label">Total transaksi</div>
+                <div className="history-stat-value">{filteredTransactions.length}</div>
               </div>
             </div>
-            <div className="summary-card">
-              <div className="summary-card-icon green hide-mobile"><Icon name="coins" /></div>
-              <div className="summary-card-info">
-                <h3>Total Pendapatan</h3>
-                <div className="value">{formatCurrency(totalToday)}</div>
+            <div className="history-stat">
+              <span className="history-stat-icon"><Icon name="coins" /></span>
+              <div>
+                <div className="history-stat-label">Total pendapatan</div>
+                <div className="history-stat-value">{formatCurrency(totalToday)}</div>
               </div>
             </div>
           </div>
-          <div className="summary-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', marginTop: '12px' }}>
+          <div className="history-methods">
             {Object.entries(paymentBreakdown).map(([method, amount]) => (
-              <div className="summary-card" key={method}>
-                <div className="summary-card-info">
-                  <h3>{method}</h3>
-                  <div className="value" style={{ fontSize: '16px' }}>{formatCurrency(amount)}</div>
-                </div>
+              <div className="history-method" key={method}>
+                <span>{method}</span>
+                <strong>{formatCurrency(amount)}</strong>
               </div>
             ))}
           </div>
-        </>
+        </div>
       )}
 
       <div className="card" style={{ marginTop: '16px' }}>
-        {/* Shift Filter Tabs */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+        <div className="history-toolbar">
           <div className="btn-group">
-            {['Semua', 'Shift 1', 'Shift 2'].map((s) => (
+            {['Semua', 'Shift 1', 'Shift 2'].map((sf) => (
               <button
-                key={s}
-                className={`btn ${shiftFilter === s ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-                onClick={() => setShiftFilter(s)}
+                key={sf}
+                className={`btn ${shiftFilter === sf ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                onClick={() => setShiftFilter(sf)}
               >
-                {s}
+                {sf}
               </button>
             ))}
           </div>
+          <span className="history-count">{filteredTransactions.length} transaksi</span>
         </div>
 
         {loading ? (
@@ -105,126 +110,44 @@ export default function RiwayatPage() {
         ) : filteredTransactions.length === 0 ? (
           <div className="empty-state"><div className="empty-state-icon"><Icon name="inbox" /></div><p>Belum ada transaksi {shiftFilter !== 'Semua' ? `untuk ${shiftFilter}` : 'hari ini'}</p></div>
         ) : (
-          <div className="table-container">
-            <table>
-              <thead>
-                <tr>
-                  <th>No Order</th>
-                  <th>Waktu</th>
-                  <th>Item</th>
-                  <th>Shift</th>
-                  <th>Total</th>
-                  <th>Diskon</th>
-                  <th style={{ textAlign: 'center' }}>Detail</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredTransactions.map((t) => {
-                  const dateFormatted = new Date(t.createdAt).toLocaleDateString('id-ID', {
-                    day: '2-digit',
-                    month: '2-digit',
-                    year: 'numeric',
-                  });
-                  const shiftCode = getTransactionShift(t.createdAt) === 'Shift 1' ? 'S1' : 'S2';
-                  return (
-                    <tr key={t.id}>
-                      <td style={{ fontWeight: '700' }}>{t.orderNumber || `#${t.id}`}</td>
-                      <td style={{ fontSize: '13px' }}>{dateFormatted}</td>
-                      <td style={{ fontWeight: '600' }}>{t.details?.length || 0}</td>
-                      <td>
-                        <span className={`badge ${shiftCode === 'S1' ? 'badge-warning' : 'badge-info'}`} style={{ fontSize: '11px', fontWeight: '700' }}>
-                          {shiftCode}
-                        </span>
-                      </td>
-                      <td className="font-bold text-success">{formatCurrency(t.finalPrice)}</td>
-                      <td>{t.discount > 0 ? formatCurrency(t.discount) : '-'}</td>
-                      <td style={{ textAlign: 'center' }}>
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => setDetailModalItem(t)}
-                          style={{ padding: '4px 10px', fontSize: '12px' }}
-                        >
-                          <Icon name="search" /> Detail
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <ul className="history-list">
+            {filteredTransactions.map((t) => {
+              const shift = getTransactionShift(t.createdAt);
+              const jam = new Date(t.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+              return (
+                <li key={t.id}>
+                  <button type="button" className="history-row" onClick={() => setDetailModalItem(t)}>
+                    <div className="history-row-time">
+                      <strong>{jam}</strong>
+                      <span className={`badge ${shift === 'Shift 1' ? 'badge-warning' : 'badge-info'}`}>{shift}</span>
+                    </div>
+                    <div className="history-row-main">
+                      <div className="history-row-order">{t.orderNumber || `#${t.id}`}</div>
+                      <div className="history-row-items">{itemSummary(t)}</div>
+                      {t.discount > 0 && (
+                        <div className="history-row-discount">
+                          <Icon name="gift" /> Diskon {formatCurrency(t.discount)}{t.discountNote ? ` · ${t.discountNote}` : ''}
+                        </div>
+                      )}
+                    </div>
+                    <div className="history-row-total">
+                      <strong>{formatCurrency(t.finalPrice)}</strong>
+                      <span>{t.finalPrice === 0 ? 'Gratis' : t.paymentMethod || 'Cash'}</span>
+                    </div>
+                    <Icon name="chevron-right" className="history-row-chevron" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
 
-      {/* Pop-up Detail Pemesanan */}
-      {detailModalItem && (
-        <Modal
-          isOpen={true}
-          onClose={() => setDetailModalItem(null)}
-          title={`Detail Pemesanan : ${detailModalItem.orderNumber || '#' + detailModalItem.id}`}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <span className="badge badge-success" style={{ fontSize: '12px' }}>✓ LUNAS</span>
-              <span style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>
-                {new Date(detailModalItem.createdAt).toLocaleString('id-ID')}
-              </span>
-            </div>
-
-            <div style={{
-              fontSize: '13px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '4px',
-              background: 'var(--bg-tertiary)',
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-md)',
-            }}>
-              <div><Icon name="user" /> Kasir: <strong>{detailModalItem.user?.name || '-'}</strong></div>
-              <div><Icon name="card" /> Metode: <strong>{detailModalItem.paymentMethod || 'Cash'}</strong> | Shift: <strong>{getTransactionShift(detailModalItem.createdAt)}</strong></div>
-            </div>
-
-            <div style={{ marginTop: '4px' }}>
-              <div style={{ fontWeight: '700', fontSize: '13px', marginBottom: '8px' }}>Daftar Menu Dipesan:</div>
-              <div className="table-container">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Item Menu</th>
-                      <th style={{ textAlign: 'center' }}>Jumlah</th>
-                      <th style={{ textAlign: 'right' }}>Harga</th>
-                      <th style={{ textAlign: 'right' }}>Subtotal</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detailModalItem.details?.map((d) => (
-                      <tr key={d.id}>
-                        <td style={{ fontWeight: '600' }}>{d.menu?.name || 'Item'}</td>
-                        <td style={{ textAlign: 'center' }}>x{d.quantity}</td>
-                        <td style={{ textAlign: 'right' }}>{formatCurrency(d.price)}</td>
-                        <td style={{ textAlign: 'right', fontWeight: '600' }}>{formatCurrency(d.subtotal)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div style={{ borderTop: '2px dashed var(--border)', paddingTop: '10px', marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              {detailModalItem.discount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--danger)' }}>
-                  <span>Diskon</span>
-                  <span>-{formatCurrency(detailModalItem.discount)}</span>
-                </div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '16px', fontWeight: '800', marginTop: '4px' }}>
-                <span>TOTAL AKHIR</span>
-                <span className="text-success">{formatCurrency(detailModalItem.finalPrice)}</span>
-              </div>
-            </div>
-          </div>
-        </Modal>
-      )}
+      <DetailPesananModal
+        transaction={detailModalItem}
+        shift={detailModalItem ? getTransactionShift(detailModalItem.createdAt) : null}
+        onClose={() => setDetailModalItem(null)}
+      />
     </div>
   );
 }
