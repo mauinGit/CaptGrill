@@ -10,6 +10,7 @@ import {
   IconUsers,
   IconCart,
   IconReceipt,
+  IconActivity,
 } from './icons';
 
 // Urutan menu admin mengikuti spec (CaptGrill-Design-Spec §8.1), dikelompokkan
@@ -17,7 +18,10 @@ import {
 const ADMIN_GROUPS = [
   {
     title: 'Utama',
-    items: [{ href: '/admin/dashboard', label: 'Dashboard', short: 'Dashboard', Icon: IconDashboard }],
+    items: [
+      { href: '/admin/dashboard', label: 'Dashboard', short: 'Dashboard', Icon: IconDashboard },
+      { href: '/admin/aktivitas', label: 'Aktivitas', short: 'Aktivitas', Icon: IconActivity },
+    ],
   },
   {
     title: 'Operasional',

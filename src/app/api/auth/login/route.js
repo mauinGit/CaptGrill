@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
-import { signToken } from '@/lib/auth';
+import { signToken, SESSION_DAYS } from '@/lib/auth';
 import { apiError } from '@/lib/utils';
 
 export async function POST(request) {
@@ -57,7 +57,7 @@ export async function POST(request) {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 86400, 
+      maxAge: SESSION_DAYS * 86400,
       path: '/',
     });
 

@@ -3,7 +3,9 @@
 import { useEffect, useState, useRef } from 'react';
 import { formatCurrency } from '@/lib/utils';
 import { getYAxisMax } from '@/lib/logic/chartScale';
+import Link from 'next/link';
 import Icon from '@/components/Icon';
+import ActivityFeed from '@/components/ActivityFeed';
 
 // Minimal line chart using SVG - tier-scaled Y axis (1M -> 2M -> 3M -> 5M -> 10M ...)
 function LineChart({ data, width = 700, height = 190 }) {
@@ -119,6 +121,35 @@ function DeltaBadge({ today, yesterday }) {
   );
 }
 
+// Kartu "Aktivitas Karyawan": kegiatan akun kasir (produksi bahan, absensi, dll.)
+// (penjualan dan login tidak ditampilkan di sini karena jumlahnya sangat banyak)
+function RecentActivity() {
+  const [logs, setLogs] = useState(null);
+
+  useEffect(() => {
+    fetch('/api/log?category=utama&role=KASIR&limit=6')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setLogs(d?.logs || []))
+      .catch(() => setLogs([]));
+  }, []);
+
+  return (
+    <div className="card" style={{ marginBottom: '24px' }}>
+      <div className="card-header">
+        <h3 className="card-title"><Icon name="history" /> Aktivitas Karyawan</h3>
+        <Link href="/admin/aktivitas" className="act-see-all">Lihat semua <Icon name="chevron-right" /></Link>
+      </div>
+      {logs === null ? (
+        <p className="act-dash-empty">Memuat...</p>
+      ) : logs.length === 0 ? (
+        <p className="act-dash-empty">Belum ada aktivitas karyawan</p>
+      ) : (
+        <ActivityFeed logs={logs} />
+      )}
+    </div>
+  );
+}
+
 export default function AdminDashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -182,6 +213,8 @@ export default function AdminDashboard() {
           </div>
         </div>
       </div>
+
+      <RecentActivity />
 
       {/* Grafik Keuangan */}
       <div className="card" style={{ marginBottom: '24px' }}>

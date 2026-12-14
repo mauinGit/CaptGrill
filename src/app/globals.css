@@ -2785,3 +2785,65 @@ tbody tr:last-child td {
   font-size: 12px;
   color: var(--text-secondary);
 }
+
+/* ===================== Aktivitas ===================== */
+.act-filters { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.act-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.act-chips::-webkit-scrollbar { display: none; }
+.act-chip {
+  flex-shrink: 0; padding: 8px 14px; border-radius: var(--radius-full);
+  border: 1px solid var(--border); background: var(--bg-card); color: var(--text-secondary);
+  font-size: 13px; font-weight: 600; cursor: pointer; transition: var(--transition);
+}
+.act-chip:hover { border-color: var(--primary); color: var(--primary); }
+.act-chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.act-filter-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.act-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-secondary); min-width: 180px; }
+.act-field .form-input { min-height: 40px; }
+.act-quick-days { display: flex; gap: 8px; flex-wrap: wrap; }
+.act-hint { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-tertiary); margin: 0; }
+.act-card { padding: 8px 20px 16px; }
+
+.act-group + .act-group { margin-top: 8px; }
+.act-day {
+  font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-tertiary); margin: 14px 0 4px;
+}
+.act-list { list-style: none; margin: 0; padding: 0; }
+.act-item {
+  display: grid; grid-template-columns: 36px 1fr auto; gap: 12px; align-items: start;
+  padding: 12px 0; border-bottom: 1px solid var(--border-light);
+}
+.act-list .act-item:last-child { border-bottom: none; }
+.act-item-highlight { background: linear-gradient(90deg, var(--primary-glow), transparent 70%); margin: 0 -12px; padding: 12px; border-radius: var(--radius-md); border-bottom-color: transparent; }
+.act-icon {
+  width: 36px; height: 36px; border-radius: var(--radius-full);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 17px;
+}
+.act-icon.tone-green { background: var(--success-bg); color: var(--success); }
+.act-icon.tone-yellow { background: var(--accent-soft); color: var(--accent-ink); }
+.act-icon.tone-blue { background: var(--info-bg); color: var(--info); }
+.act-icon.tone-red { background: var(--danger-bg); color: var(--danger); }
+.act-icon.tone-purple { background: rgba(124, 58, 237, 0.1); color: #7c3aed; }
+.act-icon.tone-gray { background: var(--bg-tertiary); color: var(--text-secondary); }
+.act-body { min-width: 0; }
+.act-title { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-primary); }
+.act-title strong { font-weight: 700; }
+.act-line { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); overflow-wrap: anywhere; }
+.act-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.act-meta time { font-size: 13px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.act-role { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: var(--radius-full); }
+.act-role.role-kasir { background: var(--accent-soft); color: var(--accent-ink); }
+.act-role.role-admin { background: var(--primary-glow); color: var(--primary); }
+.act-more { display: flex; justify-content: center; padding-top: 16px; }
+.act-see-all { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 600; color: var(--primary); text-decoration: none; }
+.act-see-all:hover { text-decoration: underline; }
+.act-dash-empty { text-align: center; padding: 16px; color: var(--text-tertiary); font-size: 14px; margin: 0; }
+
+@media (max-width: 767px) {
+  .act-card { padding: 4px 14px 12px; }
+  .act-item { grid-template-columns: 32px 1fr auto; gap: 10px; }
+  .act-icon { width: 32px; height: 32px; font-size: 15px; }
+  .act-field { flex: 1 1 140px; min-width: 0; }
+  .act-item-highlight { margin: 0 -8px; padding: 12px 8px; }
+}
