@@ -19,6 +19,7 @@ export default function PengeluaranPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [filterCat, setFilterCat] = useState('Semua');
+  const [search, setSearch] = useState('');
   const [customCategories, setCustomCategories] = useState([]);
   const [form, setForm] = useState({ category: '', description: '', amount: '', date: '' });
   // Cegah simpan ganda (tombol tertekan 2x / ditekan lagi karena server belum menjawab)
@@ -101,7 +102,16 @@ export default function PengeluaranPage() {
   };
 
   // Filter by category
-  const filtered = filterCat === 'Semua' ? expenses : expenses.filter((e) => e.category === filterCat);
+  // Cari di keterangan, kategori, atau nominal (contoh: "saus", "packaging", "42000")
+  const query = search.trim().toLowerCase();
+  const queryDigits = query.replace(/\D/g, '');
+  const matchesSearch = (e) =>
+    !query ||
+    (e.description || '').toLowerCase().includes(query) ||
+    (e.category || '').toLowerCase().includes(query) ||
+    (queryDigits.length >= 3 && /^[\d.,\srp]+$/.test(query) && String(e.amount).includes(queryDigits));
+  const filtered = expenses.filter((e) => (filterCat === 'Semua' || e.category === filterCat) && matchesSearch(e));
+  const emptyText = query ? `Tidak ada pengeluaran yang cocok dengan "${search.trim()}"` : 'Belum ada pengeluaran';
   const total = filtered.reduce((s, e) => s + e.amount, 0);
 
   const renderFormFields = () => (
@@ -141,6 +151,18 @@ export default function PengeluaranPage() {
       {/* Toolbar: date range + add button */}
       <div className="toolbar">
         <div className="toolbar-left" style={{ gap: '8px', flexWrap: 'wrap' }}>
+          <div className="search-box" style={{ maxWidth: '300px', width: '100%' }}>
+            <span className="search-box-icon"><Icon name="search" /></span>
+            <input
+              type="search"
+              className="form-input"
+              placeholder="Cari pengeluaran..."
+              aria-label="Cari pengeluaran"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              style={{ paddingLeft: '40px' }}
+            />
+          </div>
           <input type="date" className="form-input" value={from} onChange={(e) => setFrom(e.target.value)} style={{ maxWidth: '150px' }} />
           <span style={{ color: 'var(--text-tertiary)' }}>:</span>
           <input type="date" className="form-input" value={to} onChange={(e) => setTo(e.target.value)} style={{ maxWidth: '150px' }} />
@@ -239,7 +261,7 @@ export default function PengeluaranPage() {
         {loading ? (
           <div className="empty-state"><div className="empty-state-icon"><Icon name="loader" /></div><p>Memuat...</p></div>
         ) : filtered.length === 0 ? (
-          <div className="empty-state"><div className="empty-state-icon"><Icon name="inbox" /></div><p>Belum ada pengeluaran</p></div>
+          <div className="empty-state"><div className="empty-state-icon"><Icon name="inbox" /></div><p>{emptyText}</p></div>
         ) : (
           <div className="table-container">
             <table>
@@ -284,7 +306,7 @@ export default function PengeluaranPage() {
         {loading ? (
           <div className="empty-state"><div className="empty-state-icon"><Icon name="loader" /></div><p>Memuat...</p></div>
         ) : filtered.length === 0 ? (
-          <div className="empty-state"><div className="empty-state-icon"><Icon name="inbox" /></div><p>Belum ada pengeluaran</p></div>
+          <div className="empty-state"><div className="empty-state-icon"><Icon name="inbox" /></div><p>{emptyText}</p></div>
         ) : (
           <div className="mobile-card-list">
             {filtered.map((item) => {
