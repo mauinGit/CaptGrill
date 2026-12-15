@@ -4,6 +4,7 @@ import { useEffect, useState, Fragment } from 'react';
 import { useToast } from '@/components/Toast';
 import Modal from '@/components/Modal';
 import Icon from '@/components/Icon';
+import '@/styles/stok-kasir.css';
 import UrutanBahanPanel from './UrutanBahanPanel';
 
 const UNITS = ['pcs', 'gram', 'kg', 'ml', 'liter', 'butir', 'lembar', 'sachet'];
@@ -45,8 +46,8 @@ export default function BahanPage() {
   const [selectedItem, setSelectedItem] = useState(null);
 
   // Forms
-  const [editForm, setEditForm] = useState({ name: '', unit: '', minStock: '', category: '' });
-  const [addForm, setAddForm] = useState({ name: '', unit: 'pcs', stock: '', minStock: '', category: '' });
+  const [editForm, setEditForm] = useState({ name: '', unit: '', minStock: '', category: '', kasirCanRestock: false });
+  const [addForm, setAddForm] = useState({ name: '', unit: 'pcs', stock: '', minStock: '', category: '', kasirCanRestock: false });
   const [isAdding, setIsAdding] = useState(false);
   // Jumlah stok baru di modal "Ubah Stok" (bisa lebih besar atau lebih kecil dari stok sekarang)
   const [actualStock, setActualStock] = useState('');
@@ -90,14 +91,14 @@ export default function BahanPage() {
 
   const openAdd = () => {
     setSelectedItem(null);
-    setAddForm({ name: '', unit: 'pcs', stock: '', minStock: '', category: selectedCat !== 'Semua' ? selectedCat : '' });
+    setAddForm({ name: '', unit: 'pcs', stock: '', minStock: '', category: selectedCat !== 'Semua' ? selectedCat : '', kasirCanRestock: false });
     setIsAdding(true);
     setEditModal(true);
   };
 
   const openEdit = (item) => {
     setSelectedItem(item);
-    setEditForm({ name: item.name, unit: item.unit, minStock: item.minStock.toString(), category: item.category || '' });
+    setEditForm({ name: item.name, unit: item.unit, minStock: item.minStock.toString(), category: item.category || '', kasirCanRestock: !!item.kasirCanRestock });
     setIsAdding(false);
     setEditModal(true);
     setActionSheetItem(null);
@@ -285,6 +286,18 @@ export default function BahanPage() {
         </small>
       </div>
 
+      <label className="kasir-restock-toggle">
+        <input
+          type="checkbox"
+          checked={isAdding ? !!addForm.kasirCanRestock : !!editForm.kasirCanRestock}
+          onChange={(e) => isAdding ? setAddForm({ ...addForm, kasirCanRestock: e.target.checked }) : setEditForm({ ...editForm, kasirCanRestock: e.target.checked })}
+        />
+        <span>
+          <strong>Boleh ditambah stoknya oleh kasir</strong>
+          <small>Untuk bahan tanpa resep (contoh Saus Cabe). Kasir hanya bisa menambah stok, tidak bisa mengurangi atau mengubah data bahan.</small>
+        </span>
+      </label>
+
       {!isAdding && (
         <div style={{
           padding: '10px 14px',
@@ -434,7 +447,10 @@ export default function BahanPage() {
                     </tr>
                     {items.map((item) => (
                       <tr key={item.id}>
-                        <td style={{ fontWeight: '600' }}>{item.name}</td>
+                        <td style={{ fontWeight: '600' }}>
+                          {item.name}
+                          {item.kasirCanRestock && <span className="kasir-restock-badge" title="Kasir boleh menambah stok bahan ini">Diisi kasir</span>}
+                        </td>
                         <td style={{ color: 'var(--text-secondary)' }}>{item.unit}</td>
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -504,7 +520,10 @@ export default function BahanPage() {
                   {items.map((item) => (
                     <div key={item.id} className="mobile-card">
                       <div className="mobile-card-header">
-                        <div className="mobile-card-title">{item.name}</div>
+                        <div className="mobile-card-title">
+                          {item.name}
+                          {item.kasirCanRestock && <span className="kasir-restock-badge">Diisi kasir</span>}
+                        </div>
                         <StockBadge stock={item.stock} minStock={item.minStock} />
                       </div>
                       <div className="mobile-card-body">

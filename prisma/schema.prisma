@@ -55,6 +55,8 @@ model Ingredient {
   category  String?  @db.VarChar(50)
   // Urutan tampil dalam kategorinya (diatur admin lewat "Atur Urutan")
   sortOrder Int      @default(0)
+  // Bahan tanpa resep (contoh Saus Cabe) yang boleh ditambah stoknya oleh kasir
+  kasirCanRestock Boolean @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
