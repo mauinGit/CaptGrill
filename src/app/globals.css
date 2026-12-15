@@ -2785,3 +2785,23 @@ tbody tr:last-child td {
   font-size: 12px;
   color: var(--text-secondary);
 }
+
+/* ===================== Isi stok oleh kasir ===================== */
+.kasir-restock-toggle { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-tertiary); cursor: pointer; margin-bottom: 12px; }
+.kasir-restock-toggle input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--primary); flex-shrink: 0; }
+.kasir-restock-toggle span { display: flex; flex-direction: column; gap: 2px; }
+.kasir-restock-toggle strong { font-size: 13px; color: var(--text-primary); }
+.kasir-restock-toggle small { font-size: 11px; color: var(--text-tertiary); line-height: 1.4; }
+.kasir-restock-badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent-ink); border: 1px solid var(--accent-border); font-size: 10px; font-weight: 700; vertical-align: middle; }
+.isi-stok { background: var(--bg-card); border: 1px solid var(--accent-border); border-radius: var(--radius-lg); padding: 14px 16px; margin-bottom: 16px; }
+.isi-stok-head h2 { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; margin: 0; color: var(--text-primary); }
+.isi-stok-head p { font-size: 12px; color: var(--text-tertiary); margin: 2px 0 10px; }
+.isi-stok-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.isi-stok-item { width: 100%; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 2px 8px; align-items: center; text-align: left; padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--bg-secondary); cursor: pointer; transition: var(--transition); color: var(--text-primary); }
+.isi-stok-item:hover { border-color: var(--primary); }
+.isi-stok-name { font-weight: 700; font-size: 14px; }
+.isi-stok-qty { grid-column: 1; font-size: 12px; color: var(--text-secondary); }
+.isi-stok-qty.low { color: var(--danger); font-weight: 700; }
+.isi-stok-add { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: var(--radius-full); background: var(--primary); color: #fff; font-size: 12px; font-weight: 700; }
+.isi-stok-now, .isi-stok-preview { font-size: 13px; color: var(--text-secondary); }
+.isi-stok-preview { padding: 8px 12px; border-radius: var(--radius-sm); background: var(--success-bg); color: var(--success); }

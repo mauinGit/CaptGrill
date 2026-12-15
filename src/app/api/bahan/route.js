@@ -43,7 +43,7 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { name, unit, stock, minStock, category } = body;
+    const { name, unit, stock, minStock, category, kasirCanRestock } = body;
 
     if (!name || !unit) {
       return apiError('Nama dan satuan harus diisi', 400);
@@ -66,6 +66,7 @@ export async function POST(request) {
         stock: parseFloat(stock) || 0,
         minStock: parseFloat(minStock) || 0,
         category: category || null,
+        kasirCanRestock: kasirCanRestock === true,
       },
     });
 

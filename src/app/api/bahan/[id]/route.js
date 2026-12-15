@@ -6,7 +6,7 @@ export async function PUT(request, { params }) {
   try {
     const { id } = await params;
     const body = await request.json();
-    const { name, unit, minStock, category } = body;
+    const { name, unit, minStock, category, kasirCanRestock } = body;
 
     const ingredient = await prisma.ingredient.update({
       where: { id: parseInt(id) },
@@ -15,6 +15,7 @@ export async function PUT(request, { params }) {
         ...(unit && { unit }),
         ...(minStock !== undefined && { minStock: parseFloat(minStock) }),
         ...(category !== undefined && { category: category || null }),
+        ...(typeof kasirCanRestock === 'boolean' && { kasirCanRestock }),
         // NOTE: stok tidak diubah di sini, pakai PATCH (tambah / koreksi stok)
       },
     });

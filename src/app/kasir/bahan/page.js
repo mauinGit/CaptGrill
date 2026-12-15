@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useToast } from '@/components/Toast';
 import Icon from '@/components/Icon';
+import IsiStokPanel from './IsiStokPanel';
 
 // Angka desimal dari database (contoh "60.000") ditampilkan sebagai "60"
 const formatQty = (v) => Number(v ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
@@ -102,6 +103,8 @@ export default function BahanKasirPage() {
       <div className="pos-container">
         {/* Recipe Grid Column */}
         <div>
+          <IsiStokPanel toast={toast} />
+
           {/* Real-time Search Bar for Recipes - Insides Recipe Column */}
           <div className="search-bahan-box" style={{ marginBottom: '14px' }}>
             <div className="search-box" style={{ width: '100%', maxWidth: '100%' }}>
