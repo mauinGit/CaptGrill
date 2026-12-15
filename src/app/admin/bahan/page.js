@@ -181,6 +181,7 @@ export default function BahanPage() {
       const parts = [];
       if (data.usedIn?.menus?.length) parts.push(`Menu: ${data.usedIn.menus.join(', ')}`);
       if (data.usedIn?.recipes?.length) parts.push(`Resep: ${data.usedIn.recipes.join(', ')}`);
+      if (data.usedIn?.extras?.length) parts.push(`Extra: ${data.usedIn.extras.join(', ')}`);
       const ok = confirm(
         [
           `"${name}" masih dipakai di:`,

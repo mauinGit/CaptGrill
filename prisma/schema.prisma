@@ -40,6 +40,7 @@ model Menu {
   updatedAt   DateTime @updatedAt
 
   menuIngredients    MenuIngredient[]
+  extras             MenuExtra[]
   transactionDetails TransactionDetail[]
 
   @@map("menus")
@@ -58,6 +59,7 @@ model Ingredient {
   updatedAt DateTime @updatedAt
 
   menuIngredients    MenuIngredient[]
+  extraIngredients   ExtraIngredient[]
   recipeCompositions RecipeComposition[]
   recipes            Recipe[]
 
@@ -87,6 +89,8 @@ model Transaction {
   amountPaid    Int               @default(0)
   paymentMethod String            @default("Cash") @db.VarChar(30)
   status        TransactionStatus @default(COMPLETED)
+  // Alasan diskon (contoh: makan karyawan Mela, keluarga, promo) - tampil di laporan
+  discountNote  String?           @db.VarChar(255)
   createdAt     DateTime          @default(now())
 
   user    User                @relation(fields: [userId], references: [id])
@@ -108,8 +112,9 @@ model TransactionDetail {
   quantity      Int
   subtotal      Int
 
-  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
-  menu        Menu        @relation(fields: [menuId], references: [id])
+  transaction Transaction              @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  menu        Menu                     @relation(fields: [menuId], references: [id])
+  extras      TransactionDetailExtra[]
 
   @@map("transaction_details")
 }
@@ -235,4 +240,63 @@ model ProductionLog {
   user   User   @relation(fields: [userId], references: [id])
 
   @@map("production_logs")
+}
+
+// ===== EXTRA MENU (keju, telur, dll) =====
+// Daftar extra dipakai bersama; tiap extra punya harga, bahan yang dipakai,
+// dan daftar menu yang boleh memakainya.
+model Extra {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(100)
+  price       Int
+  isAvailable Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  ingredients  ExtraIngredient[]
+  menus        MenuExtra[]
+  detailExtras TransactionDetailExtra[]
+
+  @@map("extras")
+}
+
+model ExtraIngredient {
+  id           Int     @id @default(autoincrement())
+  extraId      Int
+  ingredientId Int
+  quantity     Decimal
+
+  extra      Extra      @relation(fields: [extraId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@unique([extraId, ingredientId])
+  @@map("extra_ingredients")
+}
+
+model MenuExtra {
+  menuId  Int
+  extraId Int
+
+  menu  Menu  @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  extra Extra @relation(fields: [extraId], references: [id], onDelete: Cascade)
+
+  @@id([menuId, extraId])
+  @@map("menu_extras")
+}
+
+// Extra yang dipesan per item transaksi. Nama & harga disimpan (snapshot)
+// supaya riwayat tetap benar walau extra-nya diubah atau dihapus nanti.
+model TransactionDetailExtra {
+  id       Int    @id @default(autoincrement())
+  detailId Int
+  extraId  Int?
+  name     String @db.VarChar(100)
+  price    Int
+  quantity Int    @default(1)
+
+  detail TransactionDetail @relation(fields: [detailId], references: [id], onDelete: Cascade)
+  extra  Extra?            @relation(fields: [extraId], references: [id], onDelete: SetNull)
+
+  @@map("transaction_detail_extras")
 }
