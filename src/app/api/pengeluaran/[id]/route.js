@@ -1,11 +1,17 @@
 import prisma from '@/lib/prisma';
 import { apiResponse, apiError } from '@/lib/utils';
 
+// Ringkasan pengeluaran untuk catatan aktivitas, contoh: "Packaging (plastik) Rp8000"
+const summarize = (e) => `${e.category}${e.description ? ` (${e.description})` : ''} Rp${e.amount}`;
+
 export async function PUT(request, { params }) {
   try {
     const { id } = await params;
     const body = await request.json();
     const { category, description, amount, date } = body;
+
+    const before = await prisma.expense.findUnique({ where: { id: parseInt(id) } });
+    if (!before) return apiError('Pengeluaran tidak ditemukan', 404);
 
     const expense = await prisma.expense.update({
       where: { id: parseInt(id) },
@@ -23,7 +29,7 @@ export async function PUT(request, { params }) {
         data: {
           userId: parseInt(userId),
           action: 'UPDATE_EXPENSE',
-          detail: `Mengupdate pengeluaran ID: ${id}`,
+          detail: `Mengubah pengeluaran: ${summarize(expense)}${before.amount !== expense.amount ? `, sebelumnya Rp${before.amount}` : ''}`,
         },
       });
     }
@@ -39,6 +45,9 @@ export async function DELETE(request, { params }) {
   try {
     const { id } = await params;
 
+    const existing = await prisma.expense.findUnique({ where: { id: parseInt(id) } });
+    if (!existing) return apiError('Pengeluaran tidak ditemukan', 404);
+
     await prisma.expense.delete({
       where: { id: parseInt(id) },
     });
@@ -49,7 +58,7 @@ export async function DELETE(request, { params }) {
         data: {
           userId: parseInt(userId),
           action: 'DELETE_EXPENSE',
-          detail: `Menghapus pengeluaran ID: ${id}`,
+          detail: `Menghapus pengeluaran: ${summarize(existing)}`,
         },
       });
     }

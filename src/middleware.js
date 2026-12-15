@@ -1,5 +1,29 @@
 import { NextResponse } from 'next/server';
-import { jwtVerify } from 'jose';
+import { jwtVerify, SignJWT } from 'jose';
+
+const SESSION_SECONDS = 30 * 86400; // sama dengan SESSION_DAYS di lib/auth
+const RENEW_AFTER_SECONDS = 12 * 3600; // perpanjang sesi kalau token sudah lebih dari 12 jam
+
+// Sesi bergeser: selama aplikasi dipakai, token diperbarui supaya pengguna tidak
+// tiba-tiba diminta login lagi saat pindah halaman.
+async function renewIfOld(response, payload, secret) {
+  const now = Math.floor(Date.now() / 1000);
+  if (!payload.iat || now - payload.iat < RENEW_AFTER_SECONDS) return response;
+  const { id, username, name, role, isDemo } = payload;
+  const token = await new SignJWT({ id, username, name, role, isDemo })
+    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+    .setIssuedAt(now)
+    .setExpirationTime(now + SESSION_SECONDS)
+    .sign(secret);
+  response.cookies.set('token', token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: SESSION_SECONDS,
+    path: '/',
+  });
+  return response;
+}
 
 export async function middleware(request) {
   const { pathname } = request.nextUrl;
@@ -50,6 +74,10 @@ export async function middleware(request) {
     if (pathname.startsWith('/kasir') && payload.role !== 'KASIR') {
       return NextResponse.redirect(new URL('/admin/dashboard', request.url));
     }
+    // Halaman log lama dipindah ke Aktivitas
+    if (pathname === '/admin/log') {
+      return NextResponse.redirect(new URL('/admin/aktivitas', request.url));
+    }
 
     // Add user info to headers for API routes
     const requestHeaders = new Headers(request.headers);
@@ -58,9 +86,10 @@ export async function middleware(request) {
     requestHeaders.set('x-user-name', payload.name);
     requestHeaders.set('x-user-demo', payload.isDemo ? 'true' : 'false');
 
-    return NextResponse.next({
+    const response = NextResponse.next({
       request: { headers: requestHeaders },
     });
+    return await renewIfOld(response, payload, secret);
   } catch {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ error: 'Invalid token' }, { status: 401 });

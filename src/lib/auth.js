@@ -2,8 +2,12 @@ import jwt from 'jsonwebtoken';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'captgrill-secret';
 
+// Lama sesi login. Selama aplikasi dipakai, middleware memperpanjangnya otomatis,
+// jadi pengguna baru diminta login lagi setelah 30 hari tidak membuka aplikasi.
+export const SESSION_DAYS = 30;
+
 export function signToken(payload) {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '24h' });
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: `${SESSION_DAYS}d` });
 }
 
 export function verifyToken(token) {
