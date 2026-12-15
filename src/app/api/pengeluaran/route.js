@@ -45,14 +45,24 @@ export async function POST(request) {
       return apiError('Kategori, nominal, dan tanggal harus diisi', 400);
     }
 
-    const expense = await prisma.expense.create({
-      data: {
-        category,
-        description: description || '',
-        amount: parseInt(amount),
-        date: new Date(date),
-      },
+    const data = {
+      category,
+      description: description || '',
+      amount: parseInt(amount),
+      date: new Date(date),
+    };
+
+    // Pengaman simpan ganda: kiriman yang sama persis dalam 15 detik terakhir
+    // dianggap ketukan ganda, jadi data yang sudah ada dikembalikan (tidak dibuat lagi)
+    const duplicate = await prisma.expense.findFirst({
+      where: { ...data, createdAt: { gte: new Date(Date.now() - 15000) } },
+      orderBy: { id: 'desc' },
     });
+    if (duplicate) {
+      return apiResponse(duplicate, 200);
+    }
+
+    const expense = await prisma.expense.create({ data });
 
     const userId = request.headers.get('x-user-id');
     if (userId) {
