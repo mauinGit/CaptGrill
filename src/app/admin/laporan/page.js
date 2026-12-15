@@ -5,6 +5,10 @@ import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils';
 import * as XLSX from 'xlsx';
 import Icon from '@/components/Icon';
 import DetailPesananModal from '@/components/DetailPesananModal';
+import EditPesananModal from '@/components/EditPesananModal';
+import { useToast } from '@/components/Toast';
+
+const CANCEL_REASONS = ['Salah input', 'Pesanan dobel', 'Pelanggan batal'];
 import { formatExtras } from '@/lib/logic/extras';
 
 // Nama item + extra, contoh: "Kebab (+ Keju x2) x1"
@@ -27,6 +31,35 @@ export default function LaporanPage() {
   const [loading, setLoading] = useState(false);
   const [receiptData, setReceiptData] = useState(null);
   const [detailModalItem, setDetailModalItem] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const toast = useToast();
+
+  const handleCancelOrder = async () => {
+    if (!cancelReason.trim()) return;
+    setCancelling(true);
+    try {
+      const res = await fetch(`/api/transaksi/${cancelTarget.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: cancelReason.trim() }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(`Pesanan ${cancelTarget.orderNumber} dibatalkan, stok bahan dikembalikan`);
+        setCancelTarget(null);
+        setDetailModalItem(null);
+        fetchReport();
+      } else {
+        toast.error(result.error || 'Gagal membatalkan pesanan');
+      }
+    } catch {
+      toast.error('Tidak ada koneksi ke server');
+    }
+    setCancelling(false);
+  };
   const [txPage, setTxPage] = useState(1);
   const [shiftFilter, setShiftFilter] = useState('Semua');
 
@@ -317,15 +350,95 @@ export default function LaporanPage() {
               </div>
             )}
           </div>
+
+          {data.cancelledTransactions?.length > 0 && (
+            <div className="card" style={{ marginTop: '20px' }}>
+              <div className="card-header">
+                <h3 className="card-title"><Icon name="x-circle" /> Pesanan Dibatalkan ({data.cancelledTransactions.length})</h3>
+                <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Tidak dihitung di pendapatan</span>
+              </div>
+              <div className="discount-list">
+                {data.cancelledTransactions.map((t) => (
+                  <button key={t.id} type="button" className="discount-row" onClick={() => setDetailModalItem(t)}>
+                    <div className="discount-row-main">
+                      <div className="discount-row-note">{t.orderNumber || `#${t.id}`}</div>
+                      <div className="discount-row-items">{t.details?.map(itemLabel).join(', ')}</div>
+                      <div className="discount-row-meta">
+                        {new Date(t.createdAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · Kasir {t.user?.name || '-'}
+                      </div>
+                    </div>
+                    <div className="discount-row-amount">
+                      <span style={{ color: 'var(--text-tertiary)', textDecoration: 'line-through' }}>{formatCurrency(t.finalPrice)}</span>
+                      <small>Dibatalkan</small>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
 
       {/* Detail Pesanan */}
       <DetailPesananModal
-        transaction={detailModalItem}
+        transaction={editTarget || cancelTarget ? null : detailModalItem}
         shift={detailModalItem ? getTransactionShift(detailModalItem.createdAt) : null}
         onClose={() => setDetailModalItem(null)}
+        actions={
+          <>
+            <button className="btn btn-primary" onClick={() => setEditTarget(detailModalItem)}>
+              <Icon name="pencil" /> Ubah Pesanan
+            </button>
+            <button className="btn btn-danger" onClick={() => { setCancelReason(''); setCancelTarget(detailModalItem); }}>
+              <Icon name="x-circle" /> Batalkan
+            </button>
+          </>
+        }
       />
+
+      {editTarget && (
+        <EditPesananModal
+          transaction={editTarget}
+          toast={toast}
+          onClose={() => setEditTarget(null)}
+          onSaved={(updated) => {
+            setEditTarget(null);
+            setDetailModalItem(updated);
+            fetchReport();
+          }}
+        />
+      )}
+
+      {cancelTarget && (
+        <div className="modal-overlay" onClick={() => !cancelling && setCancelTarget(null)}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Batalkan pesanan" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '440px' }}>
+            <div className="modal-header">
+              <h2>Batalkan {cancelTarget.orderNumber}?</h2>
+              <button className="modal-close" onClick={() => setCancelTarget(null)} aria-label="Tutup"><Icon name="close" /></button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                Pesanan senilai <strong>{formatCurrency(cancelTarget.finalPrice)}</strong> tidak akan dihitung lagi di pendapatan, dan stok bahannya dikembalikan. Datanya tetap tersimpan dan tercatat di Log Aktivitas.
+              </p>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label">Alasan pembatalan *</label>
+                <input className="form-input" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} maxLength={200} placeholder="Contoh: salah input, pesanan dobel" autoFocus />
+                <div className="note-chips">
+                  {CANCEL_REASONS.map((r) => (
+                    <button key={r} type="button" className="note-chip" onClick={() => setCancelReason(r)}>{r}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setCancelTarget(null)} disabled={cancelling}>Kembali</button>
+              <button className="btn btn-danger" onClick={handleCancelOrder} disabled={!cancelReason.trim() || cancelling}>
+                {cancelling ? 'Membatalkan...' : 'Batalkan Pesanan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Receipt Modal (Preview Struk) */}
       {receiptData && (

@@ -5,6 +5,8 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import DetailPesananModal from '@/components/DetailPesananModal';
 import Icon from '@/components/Icon';
 import { formatExtras } from '@/lib/logic/extras';
+import { useBluetooth } from '@/components/BluetoothPrinter';
+import { useToast } from '@/components/Toast';
 
 // Shift time helper: Shift 1 = 06:00-15:00, Shift 2 = 15:00-06:00
 function getTransactionShift(createdAt) {
@@ -18,6 +20,42 @@ export default function RiwayatPage() {
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [detailModalItem, setDetailModalItem] = useState(null);
+  const [printing, setPrinting] = useState(false);
+  const bt = useBluetooth();
+  const toast = useToast();
+
+  // Cetak ulang struk dari data yang tersimpan, jadi kalau admin sudah mengubah
+  // pesanan, struk yang keluar memakai isi dan harga terbaru.
+  const reprint = async (t) => {
+    if (!bt?.connected) {
+      toast.warning('Printer belum terhubung. Hubungkan printer dulu lewat ikon printer di atas.');
+      return;
+    }
+    setPrinting(true);
+    try {
+      await bt.printReceipt({
+        orderNumber: t.orderNumber,
+        items: (t.details || []).map((d) => ({
+          name: d.menu?.name || '-',
+          quantity: d.quantity,
+          price: d.quantity ? d.subtotal / d.quantity : d.subtotal,
+          extras: d.extras || [],
+        })),
+        discount: t.discount,
+        totalPrice: t.totalPrice,
+        finalPrice: t.finalPrice,
+        amountPaid: t.amountPaid,
+        paymentMethod: t.paymentMethod,
+        change: Math.max((t.amountPaid || 0) - (t.finalPrice || 0), 0),
+        transactionDate: t.createdAt,
+      });
+      toast.success('Struk dicetak ulang');
+    } catch (e) {
+      toast.error('Gagal mencetak: ' + (e.message || ''));
+    } finally {
+      setPrinting(false);
+    }
+  };
   const [shiftFilter, setShiftFilter] = useState('Semua');
 
   useEffect(() => {
@@ -32,11 +70,13 @@ export default function RiwayatPage() {
     return getTransactionShift(t.createdAt) === shiftFilter;
   });
 
-  const totalToday = filteredTransactions.reduce((sum, t) => sum + t.finalPrice, 0);
+  // Pesanan yang dibatalkan admin tetap tampil, tapi tidak dihitung
+  const activeTransactions = filteredTransactions.filter((t) => t.status !== 'CANCELLED');
+  const totalToday = activeTransactions.reduce((sum, t) => sum + t.finalPrice, 0);
 
   // Payment breakdown
   const paymentBreakdown = { Cash: 0, Grab: 0, QRIS: 0, GoFood: 0 };
-  filteredTransactions.forEach((t) => {
+  activeTransactions.forEach((t) => {
     const method = t.paymentMethod || 'Cash';
     if (paymentBreakdown.hasOwnProperty(method)) {
       paymentBreakdown[method] += t.finalPrice;
@@ -67,7 +107,7 @@ export default function RiwayatPage() {
               <span className="history-stat-icon"><Icon name="cart" /></span>
               <div>
                 <div className="history-stat-label">Total transaksi</div>
-                <div className="history-stat-value">{filteredTransactions.length}</div>
+                <div className="history-stat-value">{activeTransactions.length}</div>
               </div>
             </div>
             <div className="history-stat">
@@ -113,10 +153,11 @@ export default function RiwayatPage() {
           <ul className="history-list">
             {filteredTransactions.map((t) => {
               const shift = getTransactionShift(t.createdAt);
+              const cancelled = t.status === 'CANCELLED';
               const jam = new Date(t.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
               return (
                 <li key={t.id}>
-                  <button type="button" className="history-row" onClick={() => setDetailModalItem(t)}>
+                  <button type="button" className={`history-row${cancelled ? ' cancelled' : ''}`} onClick={() => setDetailModalItem(t)}>
                     <div className="history-row-time">
                       <strong>{jam}</strong>
                       <span className={`badge ${shift === 'Shift 1' ? 'badge-warning' : 'badge-info'}`}>{shift}</span>
@@ -132,7 +173,7 @@ export default function RiwayatPage() {
                     </div>
                     <div className="history-row-total">
                       <strong>{formatCurrency(t.finalPrice)}</strong>
-                      <span>{t.finalPrice === 0 ? 'Gratis' : t.paymentMethod || 'Cash'}</span>
+                      <span>{cancelled ? 'Dibatalkan' : t.finalPrice === 0 ? 'Gratis' : t.paymentMethod || 'Cash'}</span>
                     </div>
                     <Icon name="chevron-right" className="history-row-chevron" />
                   </button>
@@ -147,6 +188,11 @@ export default function RiwayatPage() {
         transaction={detailModalItem}
         shift={detailModalItem ? getTransactionShift(detailModalItem.createdAt) : null}
         onClose={() => setDetailModalItem(null)}
+        actions={detailModalItem && (
+          <button type="button" className="btn btn-secondary" onClick={() => reprint(detailModalItem)} disabled={printing}>
+            <Icon name="printer" /> {printing ? 'Mencetak...' : 'Cetak Ulang Struk'}
+          </button>
+        )}
       />
     </div>
   );

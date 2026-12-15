@@ -3371,3 +3371,65 @@ tbody tr:last-child td {
     display: none;
   }
 }
+
+/* ===== PESANAN DIBATALKAN & AKSI ADMIN ===== */
+.history-row.cancelled {
+  opacity: 0.6;
+}
+
+.history-row.cancelled .history-row-total strong {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+
+.order-detail-actions {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ===== ADMIN: UBAH PESANAN ===== */
+.order-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.order-edit .urutan-hint {
+  margin-bottom: 0;
+}
+
+.order-edit-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.order-edit-warning {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.order-edit-add {
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.order-edit-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.order-edit-add-row .form-select {
+  flex: 1;
+  min-width: 180px;
+}

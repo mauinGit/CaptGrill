@@ -10,10 +10,11 @@ import { formatExtras } from '@/lib/logic/extras';
  * transaction: data dari /api/transaksi atau /api/laporan (dengan details, extras, user)
  * shift: label shift yang sudah dihitung halaman pemanggil (opsional)
  */
-export default function DetailPesananModal({ transaction: t, shift, onClose }) {
+export default function DetailPesananModal({ transaction: t, shift, onClose, actions }) {
   if (!t) return null;
 
   const isFree = t.finalPrice === 0;
+  const isCancelled = t.status === 'CANCELLED';
   const change = (t.amountPaid || 0) - t.finalPrice;
   const waktu = new Date(t.createdAt).toLocaleString('id-ID', {
     weekday: 'short',
@@ -28,9 +29,13 @@ export default function DetailPesananModal({ transaction: t, shift, onClose }) {
     <Modal isOpen onClose={onClose} title={`Detail Pesanan ${t.orderNumber || '#' + t.id}`}>
       <div className="modal-body order-detail">
         <div className="order-detail-top">
-          <span className={`badge ${isFree ? 'badge-warning' : 'badge-success'}`}>
-            <Icon name={isFree ? 'gift' : 'check'} /> {isFree ? 'Gratis' : 'Lunas'}
-          </span>
+          {isCancelled ? (
+            <span className="badge badge-danger"><Icon name="x-circle" /> Dibatalkan</span>
+          ) : (
+            <span className={`badge ${isFree ? 'badge-warning' : 'badge-success'}`}>
+              <Icon name={isFree ? 'gift' : 'check'} /> {isFree ? 'Gratis' : 'Lunas'}
+            </span>
+          )}
           <span className="order-detail-time">{waktu}</span>
         </div>
 
@@ -105,6 +110,7 @@ export default function DetailPesananModal({ transaction: t, shift, onClose }) {
         </div>
       </div>
       <div className="modal-footer">
+        {actions && !isCancelled && <div className="order-detail-actions">{actions}</div>}
         <button className="btn btn-secondary" onClick={onClose}>Tutup</button>
       </div>
     </Modal>

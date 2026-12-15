@@ -31,7 +31,7 @@ export async function GET(request) {
         details: {
           include: {
             menu: { select: { name: true } },
-            extras: { select: { name: true, price: true, quantity: true } },
+            extras: { select: { extraId: true, name: true, price: true, quantity: true } },
           },
         },
       },
@@ -67,6 +67,21 @@ export async function GET(request) {
 
     const totalExpense = expenses.reduce((sum, e) => sum + e.amount, 0);
 
+    // Pesanan yang dibatalkan admin (tidak dihitung di pendapatan)
+    const cancelledTransactions = await prisma.transaction.findMany({
+      where: { createdAt: { gte: startDate, lte: endDate }, status: 'CANCELLED' },
+      include: {
+        user: { select: { name: true } },
+        details: {
+          include: {
+            menu: { select: { name: true } },
+            extras: { select: { extraId: true, name: true, price: true, quantity: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
     return apiResponse({
       period: { from, to },
       totalIncome,
@@ -76,6 +91,7 @@ export async function GET(request) {
       transactions,
       discountedTransactions,
       totalDiscount,
+      cancelledTransactions,
       expenses,
     });
   } catch (error) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import Icon from './Icon';
 
 const ToastContext = createContext();
@@ -20,11 +20,12 @@ export function ToastProvider({ children }) {
     }, 3000);
   }, []);
 
-  const toast = {
+  // Objek stabil supaya komponen yang memakai toast di dependency efek tidak memuat ulang terus
+  const toast = useMemo(() => ({
     success: (msg) => addToast(msg, 'success'),
     error: (msg) => addToast(msg, 'error'),
     warning: (msg) => addToast(msg, 'warning'),
-  };
+  }), [addToast]);
 
   return (
     <ToastContext.Provider value={toast}>
