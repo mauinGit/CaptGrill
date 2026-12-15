@@ -2881,6 +2881,8 @@ tbody tr:last-child td {
 
 @media (max-width: 767px) {
   .best-cats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* ===== POS: EXTRA MENU & CATATAN DISKON ===== */
 .pos-menu-extra-tag {
   display: inline-flex;
