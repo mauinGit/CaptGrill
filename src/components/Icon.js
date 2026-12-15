@@ -48,6 +48,7 @@ const P = {
   'arrow-down': <path d="M12 5v14M6 13l6 6 6-6" />,
   'arrow-up': <path d="M12 19V5M6 11l6-6 6 6" />,
   'arrow-left': <path d="M19 12H5M11 18l-6-6 6-6" />,
+  'chevron-right': <path d="m9 6 6 6-6 6" />,
   cart: <><circle cx="9" cy="20" r="1.3" /><circle cx="18" cy="20" r="1.3" /><path d="M2.5 3h2.6l2.4 11.6a1.8 1.8 0 0 0 1.8 1.4h8.4a1.8 1.8 0 0 0 1.7-1.3L21.5 7H6" /></>,
   banknote: <><rect x="2.5" y="6" width="19" height="12" rx="2.5" /><circle cx="12" cy="12" r="2.5" /><path d="M6 10v4M18 10v4" /></>,
   phone: <><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M11 18h2" /></>,

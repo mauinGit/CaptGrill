@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Modal from '@/components/Modal';
 import Icon from '@/components/Icon';
+import '@/styles/stok-kasir.css';
 
 const formatQty = (v) => Number(v ?? 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
 

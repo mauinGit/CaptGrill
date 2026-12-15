@@ -4,6 +4,7 @@ import { useEffect, useState, Fragment } from 'react';
 import { useToast } from '@/components/Toast';
 import Modal from '@/components/Modal';
 import Icon from '@/components/Icon';
+import '@/styles/stok-kasir.css';
 import UrutanBahanPanel from './UrutanBahanPanel';
 
 const UNITS = ['pcs', 'gram', 'kg', 'ml', 'liter', 'butir', 'lembar', 'sachet'];
@@ -181,6 +182,7 @@ export default function BahanPage() {
       const parts = [];
       if (data.usedIn?.menus?.length) parts.push(`Menu: ${data.usedIn.menus.join(', ')}`);
       if (data.usedIn?.recipes?.length) parts.push(`Resep: ${data.usedIn.recipes.join(', ')}`);
+      if (data.usedIn?.extras?.length) parts.push(`Extra: ${data.usedIn.extras.join(', ')}`);
       const ok = confirm(
         [
           `"${name}" masih dipakai di:`,

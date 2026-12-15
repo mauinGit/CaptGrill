@@ -2,9 +2,17 @@
 
 import { useState, useEffect } from 'react';
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils';
-import Modal from '@/components/Modal';
 import * as XLSX from 'xlsx';
 import Icon from '@/components/Icon';
+import DetailPesananModal from '@/components/DetailPesananModal';
+import EditPesananModal from '@/components/EditPesananModal';
+import { useToast } from '@/components/Toast';
+
+const CANCEL_REASONS = ['Salah input', 'Pesanan dobel', 'Pelanggan batal'];
+import { formatExtras } from '@/lib/logic/extras';
+
+// Nama item + extra, contoh: "Kebab (+ Keju x2) x1"
+const itemLabel = (d) => `${d.menu?.name || 'Item'}${d.extras?.length ? ` (+ ${formatExtras(d.extras)})` : ''} x${d.quantity}`;
 
 const PAGE_SIZE = 10;
 
@@ -23,6 +31,35 @@ export default function LaporanPage() {
   const [loading, setLoading] = useState(false);
   const [receiptData, setReceiptData] = useState(null);
   const [detailModalItem, setDetailModalItem] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const toast = useToast();
+
+  const handleCancelOrder = async () => {
+    if (!cancelReason.trim()) return;
+    setCancelling(true);
+    try {
+      const res = await fetch(`/api/transaksi/${cancelTarget.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: cancelReason.trim() }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(`Pesanan ${cancelTarget.orderNumber} dibatalkan, stok bahan dikembalikan`);
+        setCancelTarget(null);
+        setDetailModalItem(null);
+        fetchReport();
+      } else {
+        toast.error(result.error || 'Gagal membatalkan pesanan');
+      }
+    } catch {
+      toast.error('Tidak ada koneksi ke server');
+    }
+    setCancelling(false);
+  };
   const [txPage, setTxPage] = useState(1);
   const [shiftFilter, setShiftFilter] = useState('Semua');
 
@@ -66,16 +103,23 @@ export default function LaporanPage() {
     wsSummary['!cols'] = [{ wch: 25 }, { wch: 20 }];
     XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan');
 
-    const incomeHeader = [['DETAIL PEMASUKAN'], [`Periode: ${formatDate(from)} - ${formatDate(to)}`], [], ['No', 'No Order', 'Tanggal & Waktu', 'Kasir', 'Item', 'Bayar Via', 'Shift', 'Subtotal', 'Diskon', 'Total']];
+    const incomeHeader = [['DETAIL PEMASUKAN'], [`Periode: ${formatDate(from)} - ${formatDate(to)}`], [], ['No', 'No Order', 'Tanggal & Waktu', 'Kasir', 'Item', 'Bayar Via', 'Shift', 'Subtotal', 'Diskon', 'Catatan Diskon', 'Total']];
     const incomeRows = (data.transactions || []).map((t, i) => {
-      const items = t.details?.map((d) => `${d.menu?.name} x${d.quantity}`).join(', ') || '-';
-      return [i + 1, t.orderNumber || `#${t.id}`, new Date(t.createdAt).toLocaleString('id-ID'), t.user?.name || '-', items, t.paymentMethod || 'Cash', getTransactionShift(t.createdAt), t.totalPrice, t.discount || 0, t.finalPrice];
+      const items = t.details?.map(itemLabel).join(', ') || '-';
+      return [i + 1, t.orderNumber || `#${t.id}`, new Date(t.createdAt).toLocaleString('id-ID'), t.user?.name || '-', items, t.paymentMethod || 'Cash', getTransactionShift(t.createdAt), t.totalPrice, t.discount || 0, t.discount > 0 ? t.discountNote || 'Tanpa catatan' : '', t.finalPrice];
     });
     const totalIncome = (data.transactions || []).reduce((s, t) => s + t.finalPrice, 0);
-    incomeRows.push([], ['', '', '', '', '', '', '', '', 'TOTAL', totalIncome]);
+    incomeRows.push([], ['', '', '', '', '', '', '', '', '', 'TOTAL', totalIncome]);
     const wsIncome = XLSX.utils.aoa_to_sheet([...incomeHeader, ...incomeRows]);
-    wsIncome['!cols'] = [{ wch: 5 }, { wch: 20 }, { wch: 22 }, { wch: 15 }, { wch: 40 }, { wch: 12 }, { wch: 10 }, { wch: 15 }, { wch: 12 }, { wch: 15 }];
+    wsIncome['!cols'] = [{ wch: 5 }, { wch: 20 }, { wch: 22 }, { wch: 15 }, { wch: 40 }, { wch: 12 }, { wch: 10 }, { wch: 15 }, { wch: 12 }, { wch: 30 }, { wch: 15 }];
     XLSX.utils.book_append_sheet(wb, wsIncome, 'Pemasukan');
+
+    const discountHeader = [['TRANSAKSI DENGAN DISKON'], [`Periode: ${formatDate(from)} - ${formatDate(to)}`], [], ['No', 'No Order', 'Tanggal & Waktu', 'Catatan Diskon', 'Item', 'Subtotal', 'Diskon', 'Dibayar']];
+    const discountRows = (data.discountedTransactions || []).map((t, i) => [i + 1, t.orderNumber || `#${t.id}`, new Date(t.createdAt).toLocaleString('id-ID'), t.discountNote || 'Tanpa catatan', t.details?.map(itemLabel).join(', ') || '-', t.totalPrice, t.discount, t.finalPrice]);
+    discountRows.push([], ['', '', '', '', '', 'TOTAL', data.totalDiscount || 0, '']);
+    const wsDiscount = XLSX.utils.aoa_to_sheet([...discountHeader, ...discountRows]);
+    wsDiscount['!cols'] = [{ wch: 5 }, { wch: 20 }, { wch: 22 }, { wch: 30 }, { wch: 40 }, { wch: 15 }, { wch: 15 }, { wch: 15 }];
+    XLSX.utils.book_append_sheet(wb, wsDiscount, 'Diskon');
 
     const expenseHeader = [['DETAIL PENGELUARAN'], [`Periode: ${formatDate(from)} - ${formatDate(to)}`], [], ['No', 'Tanggal', 'Kategori', 'Deskripsi', 'Jumlah']];
     const expenseRows = (data.expenses || []).map((e, i) => [i + 1, new Date(e.date).toLocaleDateString('id-ID'), e.category, e.description, e.amount]);
@@ -269,80 +313,131 @@ export default function LaporanPage() {
               </>
             )}
           </div>
+
+          {/* Transaksi dengan diskon: makan karyawan, keluarga, promo, dll */}
+          <div className="card" style={{ marginTop: '20px' }}>
+            <div className="card-header" style={{ flexWrap: 'wrap', gap: '8px' }}>
+              <h3 className="card-title"><Icon name="gift" /> Transaksi dengan Diskon ({data.discountedTransactions?.length || 0})</h3>
+              <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+                Total diskon: <strong style={{ color: 'var(--danger)' }}>{formatCurrency(data.totalDiscount || 0)}</strong>
+              </span>
+            </div>
+            {!data.discountedTransactions?.length ? (
+              <div className="empty-state" style={{ padding: '32px 16px' }}>
+                <div className="empty-state-icon"><Icon name="gift" /></div>
+                <p>Tidak ada transaksi diskon di periode ini</p>
+              </div>
+            ) : (
+              <div className="discount-list">
+                {data.discountedTransactions.map((t) => (
+                  <button key={t.id} type="button" className="discount-row" onClick={() => setDetailModalItem(t)}>
+                    <div className="discount-row-main">
+                      <div className="discount-row-note">
+                        {t.discountNote ? t.discountNote : <span style={{ color: 'var(--text-tertiary)' }}>Tanpa catatan</span>}
+                        {t.finalPrice === 0 && <span className="badge badge-warning" style={{ fontSize: '10.5px' }}>Gratis</span>}
+                      </div>
+                      <div className="discount-row-items">{t.details?.map(itemLabel).join(', ')}</div>
+                      <div className="discount-row-meta">
+                        {new Date(t.createdAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {t.orderNumber || `#${t.id}`} · Kasir {t.user?.name || '-'}
+                      </div>
+                    </div>
+                    <div className="discount-row-amount">
+                      <span style={{ color: 'var(--danger)' }}>-{formatCurrency(t.discount)}</span>
+                      <small>dibayar {formatCurrency(t.finalPrice)}</small>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {data.cancelledTransactions?.length > 0 && (
+            <div className="card" style={{ marginTop: '20px' }}>
+              <div className="card-header">
+                <h3 className="card-title"><Icon name="x-circle" /> Pesanan Dibatalkan ({data.cancelledTransactions.length})</h3>
+                <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Tidak dihitung di pendapatan</span>
+              </div>
+              <div className="discount-list">
+                {data.cancelledTransactions.map((t) => (
+                  <button key={t.id} type="button" className="discount-row" onClick={() => setDetailModalItem(t)}>
+                    <div className="discount-row-main">
+                      <div className="discount-row-note">{t.orderNumber || `#${t.id}`}</div>
+                      <div className="discount-row-items">{t.details?.map(itemLabel).join(', ')}</div>
+                      <div className="discount-row-meta">
+                        {new Date(t.createdAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · Kasir {t.user?.name || '-'}
+                      </div>
+                    </div>
+                    <div className="discount-row-amount">
+                      <span style={{ color: 'var(--text-tertiary)', textDecoration: 'line-through' }}>{formatCurrency(t.finalPrice)}</span>
+                      <small>Dibatalkan</small>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
 
-      {/* Detail Pesanan Modal */}
-      {detailModalItem && (
-        <Modal
-          isOpen={true}
-          onClose={() => setDetailModalItem(null)}
-          title={`Detail Pesanan : ${detailModalItem.orderNumber || '#' + detailModalItem.id}`}
-        >
-          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <span className="badge badge-success" style={{ fontSize: '12px' }}>✓ LUNAS</span>
-              <span style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>
-                {new Date(detailModalItem.createdAt).toLocaleString('id-ID')}
-              </span>
-            </div>
+      {/* Detail Pesanan */}
+      <DetailPesananModal
+        transaction={editTarget || cancelTarget ? null : detailModalItem}
+        shift={detailModalItem ? getTransactionShift(detailModalItem.createdAt) : null}
+        onClose={() => setDetailModalItem(null)}
+        actions={
+          <>
+            <button className="btn btn-primary" onClick={() => setEditTarget(detailModalItem)}>
+              <Icon name="pencil" /> Ubah Pesanan
+            </button>
+            <button className="btn btn-danger" onClick={() => { setCancelReason(''); setCancelTarget(detailModalItem); }}>
+              <Icon name="x-circle" /> Batalkan
+            </button>
+          </>
+        }
+      />
 
-            <div style={{
-              fontSize: '13px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '4px',
-              background: 'var(--bg-tertiary)',
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-md)',
-            }}>
-              <div><Icon name="user" /> Kasir: <strong>{detailModalItem.user?.name || '-'}</strong></div>
-              <div><Icon name="card" /> Metode: <strong>{detailModalItem.paymentMethod || 'Cash'}</strong> | Shift: <strong>{getTransactionShift(detailModalItem.createdAt)}</strong></div>
-            </div>
+      {editTarget && (
+        <EditPesananModal
+          transaction={editTarget}
+          toast={toast}
+          onClose={() => setEditTarget(null)}
+          onSaved={(updated) => {
+            setEditTarget(null);
+            setDetailModalItem(updated);
+            fetchReport();
+          }}
+        />
+      )}
 
-            <div>
-              <div style={{ fontWeight: '700', fontSize: '13px', marginBottom: '8px' }}>List Menu Dipesan:</div>
-              <div className="table-container">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Menu</th>
-                      <th style={{ textAlign: 'center' }}>Jumlah</th>
-                      <th style={{ textAlign: 'right' }}>Harga</th>
-                      <th style={{ textAlign: 'right' }}>Subtotal</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detailModalItem.details?.map((d) => (
-                      <tr key={d.id}>
-                        <td style={{ fontWeight: '600' }}>{d.menu?.name || 'Item'}</td>
-                        <td style={{ textAlign: 'center' }}>x{d.quantity}</td>
-                        <td style={{ textAlign: 'right' }}>{formatCurrency(d.price)}</td>
-                        <td style={{ textAlign: 'right', fontWeight: '600' }}>{formatCurrency(d.subtotal)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+      {cancelTarget && (
+        <div className="modal-overlay" onClick={() => !cancelling && setCancelTarget(null)}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Batalkan pesanan" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '440px' }}>
+            <div className="modal-header">
+              <h2>Batalkan {cancelTarget.orderNumber}?</h2>
+              <button className="modal-close" onClick={() => setCancelTarget(null)} aria-label="Tutup"><Icon name="close" /></button>
             </div>
-
-            <div style={{ borderTop: '2px dashed var(--border)', paddingTop: '10px', marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              {detailModalItem.discount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--danger)' }}>
-                  <span>Diskon</span>
-                  <span>-{formatCurrency(detailModalItem.discount)}</span>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                Pesanan senilai <strong>{formatCurrency(cancelTarget.finalPrice)}</strong> tidak akan dihitung lagi di pendapatan, dan stok bahannya dikembalikan. Datanya tetap tersimpan dan tercatat di Log Aktivitas.
+              </p>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label">Alasan pembatalan *</label>
+                <input className="form-input" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} maxLength={200} placeholder="Contoh: salah input, pesanan dobel" autoFocus />
+                <div className="note-chips">
+                  {CANCEL_REASONS.map((r) => (
+                    <button key={r} type="button" className="note-chip" onClick={() => setCancelReason(r)}>{r}</button>
+                  ))}
                 </div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '16px', fontWeight: '800', marginTop: '4px' }}>
-                <span>TOTAL AKHIR</span>
-                <span className="text-success">{formatCurrency(detailModalItem.finalPrice)}</span>
               </div>
             </div>
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setCancelTarget(null)} disabled={cancelling}>Kembali</button>
+              <button className="btn btn-danger" onClick={handleCancelOrder} disabled={!cancelReason.trim() || cancelling}>
+                {cancelling ? 'Membatalkan...' : 'Batalkan Pesanan'}
+              </button>
+            </div>
           </div>
-          <div className="modal-footer">
-            <button className="btn btn-secondary" onClick={() => setDetailModalItem(null)}>Tutup</button>
-          </div>
-        </Modal>
+        </div>
       )}
 
       {/* Receipt Modal (Preview Struk) */}
@@ -384,7 +479,10 @@ export default function LaporanPage() {
                 {/* Items */}
                 {receiptData.details?.map((d, i) => (
                   <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}>
-                    <span>{d.menu?.name} x{d.quantity}</span>
+                    <span>
+                      {d.menu?.name} x{d.quantity}
+                      {d.extras?.length > 0 && <span style={{ display: 'block', fontSize: '11px' }}>+ {formatExtras(d.extras)}</span>}
+                    </span>
                     <span style={{ fontWeight: '600' }}>{formatCurrency(d.subtotal)}</span>
                   </div>
                 ))}
