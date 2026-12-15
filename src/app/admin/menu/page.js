@@ -5,6 +5,7 @@ import { useToast } from '@/components/Toast';
 import Modal from '@/components/Modal';
 import { formatCurrency } from '@/lib/utils';
 import Icon from '@/components/Icon';
+import ExtraPanel from './ExtraPanel';
 
 export default function MenuPage() {
   const toast = useToast();
@@ -16,6 +17,7 @@ export default function MenuPage() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
+  const [extraOpen, setExtraOpen] = useState(false);
   const [form, setForm] = useState({ name: '', price: '', category: 'Makanan', image: '', compositions: [] });
 
   const fetchData = async () => {
@@ -255,6 +257,7 @@ export default function MenuPage() {
           </div>
         </div>
         <div className="toolbar-right">
+          <button className="btn btn-secondary" onClick={() => setExtraOpen(true)}><Icon name="plus" /> Kelola Extra</button>
           <button className="btn btn-primary hide-mobile" onClick={openAdd}><Icon name="plus" /> Tambah Menu</button>
         </div>
       </div>
@@ -436,6 +439,15 @@ export default function MenuPage() {
             </div>
           </form>
         </Modal>
+      )}
+      {extraOpen && (
+        <ExtraPanel
+          toast={toast}
+          menus={menus}
+          ingredients={ingredients}
+          onClose={() => setExtraOpen(false)}
+          onChanged={fetchData}
+        />
       )}
     </div>
   );

@@ -5,9 +5,11 @@ import { useToast } from '@/components/Toast';
 import { formatCurrency } from '@/lib/utils';
 import { useBluetooth } from '@/components/BluetoothPrinter';
 import { calcCartTotal, calcFinalTotal, calcKembalian, canConfirmPayment } from '@/lib/logic/cart';
+import { cartLineKey, unitPriceWithExtras, formatExtras } from '@/lib/logic/extras';
 import Icon from '@/components/Icon';
 
 const PAYMENT_METHODS = ['Cash', 'QRIS', 'Grab', 'GoFood'];
+const DISCOUNT_NOTE_SUGGESTIONS = ['Makan karyawan', 'Keluarga', 'Promo'];
 
 export default function TransaksiPage() {
   const toast = useToast();
@@ -15,6 +17,7 @@ export default function TransaksiPage() {
   const [menus, setMenus] = useState([]);
   const [cart, setCart] = useState([]);
   const [discount, setDiscount] = useState(0);
+  const [discountNote, setDiscountNote] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [filter, setFilter] = useState('Makanan');
@@ -22,6 +25,8 @@ export default function TransaksiPage() {
   const [amountPaid, setAmountPaid] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('Cash');
   const [successState, setSuccessState] = useState(null);
+  // Pemilih extra: { menu, picks: { [extraId]: jumlah }, quantity }
+  const [extraPicker, setExtraPicker] = useState(null);
 
   useEffect(() => {
     fetch('/api/menu')
@@ -29,46 +34,101 @@ export default function TransaksiPage() {
       .then((data) => { setMenus(data); setLoading(false); });
   }, []);
 
+  /* ---------- Keranjang ---------- */
+  // Satu baris = menu + kombinasi extra yang sama
+  const addLine = (menu, extras = [], quantity = 1) => {
+    const key = cartLineKey(menu.id, extras);
+    setCart((prev) => {
+      const existing = prev.find((c) => c.key === key);
+      if (existing) {
+        return prev.map((c) => (c.key === key ? { ...c, quantity: c.quantity + quantity } : c));
+      }
+      return [
+        ...prev,
+        {
+          key,
+          menuId: menu.id,
+          name: menu.name,
+          extras,
+          price: unitPriceWithExtras(menu.price, extras),
+          quantity,
+        },
+      ];
+    });
+  };
+
   const addToCart = (menu) => {
-    const existing = cart.find((c) => c.menuId === menu.id);
-    if (existing) {
-      setCart(cart.map((c) => c.menuId === menu.id ? { ...c, quantity: c.quantity + 1 } : c));
+    if (menu.availableExtras?.length > 0) {
+      setExtraPicker({ menu, picks: {}, quantity: 1 });
     } else {
-      setCart([...cart, { menuId: menu.id, name: menu.name, price: menu.price, quantity: 1 }]);
+      addLine(menu);
     }
   };
 
-  const updateQty = (menuId, delta) => {
-    setCart(cart.map((c) => {
-      if (c.menuId === menuId) {
-        const newQty = c.quantity + delta;
-        return newQty <= 0 ? null : { ...c, quantity: newQty };
-      }
-      return c;
-    }).filter(Boolean));
+  const updateQty = (key, delta) => {
+    setCart((prev) =>
+      prev
+        .map((c) => (c.key === key ? { ...c, quantity: c.quantity + delta } : c))
+        .filter((c) => c.quantity > 0)
+    );
   };
 
+  /* ---------- Pemilih extra ---------- */
+  const pickerExtras = extraPicker
+    ? extraPicker.menu.availableExtras
+        .filter((ex) => (extraPicker.picks[ex.id] || 0) > 0)
+        .map((ex) => ({ extraId: ex.id, name: ex.name, price: ex.price, quantity: extraPicker.picks[ex.id] }))
+    : [];
+  const pickerUnitPrice = extraPicker ? unitPriceWithExtras(extraPicker.menu.price, pickerExtras) : 0;
+
+  const changePick = (extraId, delta) => {
+    setExtraPicker((p) => {
+      const next = Math.max(0, Math.min(10, (p.picks[extraId] || 0) + delta));
+      return { ...p, picks: { ...p.picks, [extraId]: next } };
+    });
+  };
+
+  const confirmPicker = () => {
+    addLine(extraPicker.menu, pickerExtras, extraPicker.quantity);
+    setExtraPicker(null);
+  };
+
+  /* ---------- Pembayaran ---------- */
   const totalPrice = calcCartTotal(cart.map((c) => ({ price: c.price, qty: c.quantity })));
   const finalPrice = calcFinalTotal(totalPrice, discount);
+  const discountApplied = totalPrice - finalPrice;
   const paidAmount = parseInt(amountPaid) || 0;
-  const change = calcKembalian(paidAmount, finalPrice, paymentMethod);
+  const isFree = cart.length > 0 && finalPrice === 0;
+  const change = isFree ? 0 : calcKembalian(paidAmount, finalPrice, paymentMethod);
+  const noteMissing = discountApplied > 0 && !discountNote.trim();
 
-  // Validation logic using tested canConfirmPayment
-  const canConfirm = cart.length > 0 && canConfirmPayment({ metodePembayaran: paymentMethod, uangDibayar: paidAmount, totalAkhir: finalPrice }) && !submitting;
+  const canConfirm =
+    cart.length > 0 &&
+    !noteMissing &&
+    (isFree || canConfirmPayment({ metodePembayaran: paymentMethod, uangDibayar: paidAmount, totalAkhir: finalPrice })) &&
+    !submitting;
+
+  const receiptItems = (items) =>
+    items.map((c) => ({ name: c.name, quantity: c.quantity, price: c.price, extras: c.extras }));
 
   const handleSubmit = async () => {
     if (!canConfirm) return;
-
     setSubmitting(true);
 
     try {
+      const amount = isFree ? 0 : paymentMethod !== 'Cash' ? finalPrice : paidAmount;
       const res = await fetch('/api/transaksi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items: cart.map((c) => ({ menuId: c.menuId, quantity: c.quantity })),
-          discount: totalPrice - finalPrice,
-          amountPaid: paymentMethod !== 'Cash' ? finalPrice : paidAmount,
+          items: cart.map((c) => ({
+            menuId: c.menuId,
+            quantity: c.quantity,
+            extras: c.extras.map((e) => ({ extraId: e.extraId, quantity: e.quantity })),
+          })),
+          discount: discountApplied,
+          discountNote: discountApplied > 0 ? discountNote.trim() : '',
+          amountPaid: amount,
           paymentMethod,
         }),
       });
@@ -81,20 +141,21 @@ export default function TransaksiPage() {
           orderNumber: result.orderNumber || `#${result.id}`,
           items: [...cart],
           totalPrice,
-          discount: totalPrice - finalPrice,
+          discount: discountApplied,
+          discountNote: discountApplied > 0 ? discountNote.trim() : '',
           finalPrice,
-          amountPaid: paymentMethod !== 'Cash' ? finalPrice : paidAmount,
+          amountPaid: amount,
           paymentMethod,
           change: change ?? 0,
         };
 
-        // Auto-print receipt if Bluetooth printer connected
+        // Cetak struk otomatis kalau printer terhubung
         if (bt?.connected) {
           try {
             await bt.printReceipt({
               orderNumber: successData.orderNumber,
-              items: cart,
-              discount: totalPrice - finalPrice,
+              items: receiptItems(cart),
+              discount: discountApplied,
               totalPrice,
               finalPrice,
               amountPaid: successData.amountPaid,
@@ -110,7 +171,7 @@ export default function TransaksiPage() {
 
         setSuccessState(successData);
 
-        // Refresh menu
+        // Muat ulang menu (stok berubah)
         const menuRes = await fetch('/api/menu');
         setMenus(await menuRes.json());
       } else {
@@ -126,6 +187,7 @@ export default function TransaksiPage() {
   const handleNewTransaction = () => {
     setCart([]);
     setDiscount(0);
+    setDiscountNote('');
     setAmountPaid('');
     setPaymentMethod('Cash');
     setSuccessState(null);
@@ -138,7 +200,7 @@ export default function TransaksiPage() {
       try {
         await bt.printReceipt({
           orderNumber: successState.orderNumber,
-          items: successState.items,
+          items: receiptItems(successState.items),
           discount: successState.discount,
           totalPrice: successState.totalPrice,
           finalPrice: successState.finalPrice,
@@ -152,11 +214,14 @@ export default function TransaksiPage() {
         toast.error('Gagal mencetak: ' + (printErr.message || ''));
       }
     } else {
-      toast.info('Printer Bluetooth tidak terhubung');
+      toast.warning('Printer Bluetooth tidak terhubung');
     }
   };
 
   const filteredMenus = menus.filter((m) => m.category === filter);
+
+  const ExtrasLine = ({ extras }) =>
+    extras?.length > 0 ? <div className="pos-cart-item-extras">+ {formatExtras(extras)}</div> : null;
 
   return (
     <div className="animate-fade-in">
@@ -168,7 +233,7 @@ export default function TransaksiPage() {
       </div>
 
       <div className="pos-container" style={{ gap: '16px' }}>
-        {/* Menu Grid Column */}
+        {/* Daftar menu */}
         <div>
           <div className="btn-group" style={{ marginBottom: '12px' }}>
             <button className={`btn ${filter === 'Makanan' ? 'btn-primary' : 'btn-secondary'} btn-sm`} onClick={() => setFilter('Makanan')}><Icon name="burger" /> Makanan</button>
@@ -182,6 +247,7 @@ export default function TransaksiPage() {
             <div className="pos-menu-grid" style={{ gap: '10px' }}>
               {filteredMenus.map((menu) => {
                 const outOfStock = menu.isStockSufficient === false;
+                const hasExtras = menu.availableExtras?.length > 0;
                 return (
                   <div
                     key={menu.id}
@@ -212,6 +278,7 @@ export default function TransaksiPage() {
                     )}
                     <div className="pos-menu-name">{menu.name}</div>
                     <div className="pos-menu-price">{formatCurrency(menu.price)}</div>
+                    {hasExtras && !outOfStock && <div className="pos-menu-extra-tag"><Icon name="plus" /> Ada extra</div>}
                   </div>
                 );
               })}
@@ -219,7 +286,7 @@ export default function TransaksiPage() {
           )}
         </div>
 
-        {/* Step 1: Cart / Pesanan Panel for Desktop & Tablet (>= 768px) */}
+        {/* Panel pesanan (tablet & laptop) */}
         <div className="pos-cart pos-cart-desktop hide-mobile">
           <div className="pos-cart-header" style={{ padding: '12px 16px' }}>
             <h3 style={{ fontSize: '15px' }}><Icon name="receipt" /> Pesanan</h3>
@@ -239,15 +306,16 @@ export default function TransaksiPage() {
               </div>
             ) : (
               cart.map((item) => (
-                <div key={item.menuId} className="pos-cart-item">
+                <div key={item.key} className="pos-cart-item">
                   <div className="pos-cart-item-info">
                     <div className="pos-cart-item-name">{item.name}</div>
+                    <ExtrasLine extras={item.extras} />
                     <div className="pos-cart-item-price">{formatCurrency(item.price)}</div>
                   </div>
                   <div className="pos-cart-qty">
-                    <button onClick={() => updateQty(item.menuId, -1)}>−</button>
+                    <button onClick={() => updateQty(item.key, -1)} aria-label={`Kurangi ${item.name}`}>−</button>
                     <span>{item.quantity}</span>
-                    <button onClick={() => updateQty(item.menuId, 1)}>+</button>
+                    <button onClick={() => updateQty(item.key, 1)} aria-label={`Tambah ${item.name}`}>+</button>
                   </div>
                   <div style={{ marginLeft: '12px', fontWeight: '700', minWidth: '70px', textAlign: 'right', fontSize: '13px' }}>
                     {formatCurrency(item.price * item.quantity)}
@@ -273,7 +341,7 @@ export default function TransaksiPage() {
         </div>
       </div>
 
-      {/* Step 1: Floating Cart Bar for Mobile (< 768px) */}
+      {/* Bar keranjang mengambang (HP) */}
       {cart.length > 0 && (
         <div className="cart-float-bar show-mobile" onClick={() => setShowConfirm(true)}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -291,46 +359,104 @@ export default function TransaksiPage() {
             </div>
           </div>
           <button className="btn btn-primary btn-sm" style={{ padding: '8px 16px' }}>
-            Bayar →
+            Bayar <Icon name="arrow-up" style={{ transform: 'rotate(90deg)' }} />
           </button>
         </div>
       )}
 
-      {/* Step 2: Konfirmasi Pembayaran Modal */}
+      {/* Pilih extra */}
+      {extraPicker && (
+        <div className="modal-overlay" onClick={() => setExtraPicker(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '440px', width: '100%' }} role="dialog" aria-label={`Pilih extra ${extraPicker.menu.name}`}>
+            <div className="modal-header">
+              <div>
+                <h2>{extraPicker.menu.name}</h2>
+                <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>{formatCurrency(extraPicker.menu.price)} · pilih extra kalau ada</p>
+              </div>
+              <button className="modal-close" onClick={() => setExtraPicker(null)} aria-label="Tutup"><Icon name="close" /></button>
+            </div>
+            <div className="modal-body">
+              <div className="extra-pick-list">
+                {extraPicker.menu.availableExtras.map((ex) => {
+                  const qty = extraPicker.picks[ex.id] || 0;
+                  const disabled = ex.isStockSufficient === false;
+                  return (
+                    <div key={ex.id} className={`extra-pick-row${qty > 0 ? ' active' : ''}${disabled ? ' disabled' : ''}`}>
+                      <div className="extra-pick-info">
+                        <strong>{ex.name}</strong>
+                        <span>{disabled ? 'Stok bahan habis' : `+${formatCurrency(ex.price)}`}</span>
+                      </div>
+                      <div className="pos-cart-qty">
+                        <button onClick={() => changePick(ex.id, -1)} disabled={qty === 0} aria-label={`Kurangi ${ex.name}`}>−</button>
+                        <span>{qty}</span>
+                        <button onClick={() => changePick(ex.id, 1)} disabled={disabled} aria-label={`Tambah ${ex.name}`}>+</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="extra-pick-qty">
+                <span>Jumlah {extraPicker.menu.name}</span>
+                <div className="pos-cart-qty">
+                  <button onClick={() => setExtraPicker((p) => ({ ...p, quantity: Math.max(1, p.quantity - 1) }))} aria-label="Kurangi jumlah">−</button>
+                  <span>{extraPicker.quantity}</span>
+                  <button onClick={() => setExtraPicker((p) => ({ ...p, quantity: p.quantity + 1 }))} aria-label="Tambah jumlah">+</button>
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setExtraPicker(null)}>Batal</button>
+              <button className="btn btn-primary" onClick={confirmPicker}>
+                <Icon name="plus" /> Tambah · {formatCurrency(pickerUnitPrice * extraPicker.quantity)}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Konfirmasi pembayaran */}
       {showConfirm && (
         <div className="modal-overlay" onClick={() => !submitting && (successState ? handleNewTransaction() : setShowConfirm(false))}>
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '440px', width: '100%' }}>
             {successState ? (
-              /* Step 3: Success State Screen inside Modal */
               <div className="modal-body" style={{ textAlign: 'center', padding: '24px 16px' }}>
                 <div style={{
                   width: '64px', height: '64px', borderRadius: '50%',
                   background: 'var(--success-bg)', color: 'var(--success)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: '36px', margin: '0 auto 16px auto',
+                  fontSize: '32px', margin: '0 auto 16px auto',
                   border: '2px solid var(--success)',
-                }}>✓</div>
+                }}><Icon name="check" /></div>
                 <h2 style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '4px' }}>
-                  Pembayaran Berhasil!
+                  {successState.finalPrice === 0 ? 'Transaksi Tercatat!' : 'Pembayaran Berhasil!'}
                 </h2>
                 <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '16px' }}>
-                  Order No: <strong>{successState.orderNumber}</strong>
+                  Nomor pesanan: <strong>{successState.orderNumber}</strong>
                 </p>
 
                 <div style={{
                   background: 'var(--bg-tertiary)', padding: '14px',
                   borderRadius: 'var(--radius-md)', marginBottom: '20px',
-                  display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13px',
+                  display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13px', textAlign: 'left',
                 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Metode:</span>
-                    <strong>{successState.paymentMethod}</strong>
-                  </div>
+                  {successState.discount > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                      <span>Diskon ({successState.discountNote}):</span>
+                      <strong style={{ color: 'var(--danger)' }}>-{formatCurrency(successState.discount)}</strong>
+                    </div>
+                  )}
+                  {successState.finalPrice > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>Metode:</span>
+                      <strong>{successState.paymentMethod}</strong>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>Total Pembayaran:</span>
                     <strong style={{ color: 'var(--primary)', fontSize: '15px' }}>{formatCurrency(successState.finalPrice)}</strong>
                   </div>
-                  {successState.paymentMethod === 'Cash' && (
+                  {successState.finalPrice > 0 && successState.paymentMethod === 'Cash' && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--success)', fontWeight: '700' }}>
                       <span>Kembalian:</span>
                       <span>{formatCurrency(successState.change)}</span>
@@ -350,68 +476,105 @@ export default function TransaksiPage() {
                 </div>
               </div>
             ) : (
-              /* Step 2: Payment Form */
               <>
                 <div className="modal-header">
                   <h2>Konfirmasi Pembayaran</h2>
-                  <button className="modal-close" onClick={() => setShowConfirm(false)}>✕</button>
+                  <button className="modal-close" onClick={() => setShowConfirm(false)} aria-label="Tutup"><Icon name="close" /></button>
                 </div>
                 <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {/* Brief item list */}
-                  <div style={{ maxHeight: '140px', overflowY: 'auto', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>
+                  {/* Daftar item */}
+                  <div style={{ maxHeight: '180px', overflowY: 'auto', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>
                     {cart.map((item) => (
-                      <div key={item.menuId} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: '13px' }}>
-                        <span>{item.name} x{item.quantity}</span>
+                      <div key={item.key} style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', padding: '4px 0', fontSize: '13px' }}>
+                        <span>
+                          {item.name} x{item.quantity}
+                          <ExtrasLine extras={item.extras} />
+                        </span>
                         <span className="font-bold">{formatCurrency(item.price * item.quantity)}</span>
                       </div>
                     ))}
                   </div>
 
-                  {/* Diskon (Rp) Field */}
+                  {/* Diskon + catatan */}
                   <div className="form-group" style={{ marginBottom: '0' }}>
-                    <label className="form-label" style={{ fontSize: '12px' }}>Diskon (Rp)</label>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                      <label className="form-label" style={{ fontSize: '12px', margin: 0 }}>Diskon (Rp)</label>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '2px 10px', fontSize: '12px' }}
+                        onClick={() => setDiscount(discount >= totalPrice ? 0 : totalPrice)}
+                      >
+                        {discount >= totalPrice ? 'Batal gratis' : 'Gratis (100%)'}
+                      </button>
+                    </div>
                     <input
                       type="number"
                       className="form-input"
                       value={discount || ''}
                       onChange={(e) => {
                         const raw = e.target.value.replace(/^0+(?=\d)/, '');
-                        const val = Math.max(0, parseInt(raw) || 0);
-                        setDiscount(val);
+                        setDiscount(Math.max(0, parseInt(raw) || 0));
                       }}
                       min="0"
                       placeholder="0"
                     />
                     {discount > totalPrice && (
                       <small style={{ color: 'var(--danger)', fontSize: '11px' }}>
-                        <Icon name="alert" /> Diskon melebihi subtotal, di-cap ke {formatCurrency(totalPrice)}
+                        <Icon name="alert" /> Diskon melebihi subtotal, dibatasi menjadi {formatCurrency(totalPrice)}
                       </small>
                     )}
                   </div>
 
-                  {/* Payment Method Selector */}
-                  <div className="form-group" style={{ marginBottom: '0' }}>
-                    <label className="form-label" style={{ fontSize: '12px' }}>Metode Pembayaran</label>
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                      {PAYMENT_METHODS.map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          className={`btn ${paymentMethod === m ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-                          onClick={() => {
-                            setPaymentMethod(m);
-                            if (m !== 'Cash') setAmountPaid('');
-                          }}
-                          style={{ flex: '1 1 45%', padding: '8px 12px', fontSize: '13px' }}
-                        >
-                          <Icon name={m === 'Cash' ? 'banknote' : m === 'QRIS' ? 'phone' : 'bike'} /> {m}
-                        </button>
-                      ))}
+                  {discountApplied > 0 && (
+                    <div className="form-group" style={{ marginBottom: '0' }}>
+                      <label className="form-label" style={{ fontSize: '12px' }}>Catatan diskon *</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={discountNote}
+                        onChange={(e) => setDiscountNote(e.target.value)}
+                        placeholder="Contoh: makan karyawan Mela, keluarga, promo"
+                        maxLength={255}
+                        aria-invalid={noteMissing || undefined}
+                      />
+                      <div className="note-chips">
+                        {DISCOUNT_NOTE_SUGGESTIONS.map((s) => (
+                          <button key={s} type="button" className="note-chip" onClick={() => setDiscountNote(s === 'Makan karyawan' ? 'Makan karyawan ' : s)}>
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                      {noteMissing && (
+                        <small style={{ color: 'var(--danger)', fontSize: '11px' }}>Tulis alasan diskon supaya terbaca di laporan.</small>
+                      )}
                     </div>
-                  </div>
+                  )}
 
-                  {/* Uang Dibayar Field (Cash Only) */}
-                  {paymentMethod === 'Cash' && (
+                  {/* Metode & uang dibayar (tidak perlu kalau gratis) */}
+                  {!isFree && (
+                    <div className="form-group" style={{ marginBottom: '0' }}>
+                      <label className="form-label" style={{ fontSize: '12px' }}>Metode Pembayaran</label>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        {PAYMENT_METHODS.map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            className={`btn ${paymentMethod === m ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                            onClick={() => {
+                              setPaymentMethod(m);
+                              if (m !== 'Cash') setAmountPaid('');
+                            }}
+                            style={{ flex: '1 1 45%', padding: '8px 12px', fontSize: '13px' }}
+                          >
+                            <Icon name={m === 'Cash' ? 'banknote' : m === 'QRIS' ? 'phone' : 'bike'} /> {m}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {!isFree && paymentMethod === 'Cash' && (
                     <div className="form-group" style={{ marginBottom: '0' }}>
                       <label className="form-label" style={{ fontSize: '12px' }}>Uang Dibayar (Rp)</label>
                       <input
@@ -420,33 +583,28 @@ export default function TransaksiPage() {
                         value={amountPaid}
                         onChange={(e) => setAmountPaid(e.target.value)}
                         placeholder="0"
-                        autoFocus
                         style={{ fontSize: '16px', fontWeight: '700' }}
                       />
                     </div>
                   )}
 
-                  {/* Final Summary Rows: Subtotal -> Diskon -> Total -> Kembalian */}
+                  {/* Ringkasan */}
                   <div style={{ background: 'var(--bg-tertiary)', padding: '12px 14px', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
                       <span>Subtotal</span>
                       <span>{formatCurrency(totalPrice)}</span>
                     </div>
-
-                    {(totalPrice - finalPrice) > 0 && (
+                    {discountApplied > 0 && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--danger)' }}>
                         <span>Diskon</span>
-                        <span>-{formatCurrency(totalPrice - finalPrice)}</span>
+                        <span>-{formatCurrency(discountApplied)}</span>
                       </div>
                     )}
-
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '16px', fontWeight: '800', borderTop: '1px solid var(--border)', paddingTop: '6px' }}>
                       <span>Total</span>
                       <span className="text-primary">{formatCurrency(finalPrice)}</span>
                     </div>
-
-                    {/* Kembalian Row (Cash Only) */}
-                    {paymentMethod === 'Cash' && (
+                    {!isFree && paymentMethod === 'Cash' && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', fontWeight: '700', borderTop: '1px dashed var(--border)', paddingTop: '6px' }}>
                         <span>Kembalian</span>
                         {paidAmount === 0 ? (
@@ -464,7 +622,7 @@ export default function TransaksiPage() {
                 <div className="modal-footer">
                   <button className="btn btn-secondary" onClick={() => setShowConfirm(false)} disabled={submitting}>Batal</button>
                   <button className="btn btn-primary" onClick={handleSubmit} disabled={!canConfirm}>
-                    {submitting ? 'Memproses...' : 'Konfirmasi & Bayar'}
+                    {submitting ? 'Memproses...' : isFree ? 'Simpan Transaksi' : 'Konfirmasi & Bayar'}
                   </button>
                 </div>
               </>

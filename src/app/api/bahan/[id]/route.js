@@ -109,6 +109,7 @@ export async function DELETE(request, { params }) {
         recipes: { select: { name: true } },
         menuIngredients: { select: { menu: { select: { name: true } } } },
         recipeCompositions: { select: { recipe: { select: { name: true } } } },
+        extraIngredients: { select: { extra: { select: { name: true } } } },
       },
     });
     if (!ingredient) return apiError('Bahan tidak ditemukan', 404);
@@ -123,12 +124,13 @@ export async function DELETE(request, { params }) {
 
     const menus = [...new Set(ingredient.menuIngredients.map((m) => m.menu.name))];
     const recipes = [...new Set(ingredient.recipeCompositions.map((c) => c.recipe.name))];
-    if (!force && (menus.length > 0 || recipes.length > 0)) {
+    const extras = [...new Set(ingredient.extraIngredients.map((e) => e.extra.name))];
+    if (!force && (menus.length > 0 || recipes.length > 0 || extras.length > 0)) {
       return Response.json(
         {
           error: `"${ingredient.name}" masih dipakai di menu atau resep.`,
           needsConfirm: true,
-          usedIn: { menus, recipes },
+          usedIn: { menus, recipes, extras },
         },
         { status: 409 }
       );
@@ -141,6 +143,7 @@ export async function DELETE(request, { params }) {
       const usage = [
         menus.length ? `menu: ${menus.join(', ')}` : '',
         recipes.length ? `resep: ${recipes.join(', ')}` : '',
+        extras.length ? `extra: ${extras.join(', ')}` : '',
       ].filter(Boolean).join('; ');
       await prisma.log.create({
         data: {

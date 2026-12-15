@@ -211,6 +211,11 @@ export function BluetoothProvider({ children }) {
       const qty = `x${item.quantity}`.padStart(3);
       const price = formatRp(item.price * item.quantity).padStart(10);
       commands.push(encoder.encode(`${name}${qty}${price}\n`));
+      // Extra yang dipesan (sudah termasuk di harga item)
+      for (const ex of item.extras || []) {
+        const label = `  + ${ex.name}${ex.quantity > 1 ? ` x${ex.quantity}` : ''}`;
+        commands.push(encoder.encode(`${label.substring(0, 32)}\n`));
+      }
     }
 
     commands.push(encoder.encode('--------------------------------\n'));

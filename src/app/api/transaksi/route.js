@@ -1,7 +1,8 @@
 import prisma from '@/lib/prisma';
 import { apiResponse, apiError } from '@/lib/utils';
-import { validateStockForTransaction } from '@/lib/logic/transactionValidation';
 import { calcFinalTotal } from '@/lib/logic/cart';
+import { findInsufficient } from '@/lib/logic/extras';
+import { buildOrder, detailCreateData, applyStockDelta, OrderError } from '@/lib/server/order';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -40,7 +41,10 @@ export async function GET(request) {
       include: {
         user: { select: { name: true } },
         details: {
-          include: { menu: { select: { name: true, price: true } } },
+          include: {
+            menu: { select: { name: true, price: true } },
+            extras: { select: { extraId: true, name: true, price: true, quantity: true } },
+          },
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -53,94 +57,40 @@ export async function GET(request) {
   }
 }
 
-// CREATE transaction with stock validation & auto stock reduction
+// CREATE transaction: harga + extra, validasi stok semua bahan, potong stok sekaligus.
+// Body: { items: [{ menuId, quantity, extras?: [{ extraId, quantity }] }],
+//         discount, discountNote?, amountPaid, paymentMethod }
 export async function POST(request) {
   try {
     const body = await request.json();
     const { items, discount, amountPaid, paymentMethod } = body;
     const userId = request.headers.get('x-user-id');
 
-    if (!items || items.length === 0) {
-      return apiError('Item transaksi tidak boleh kosong', 400);
-    }
-
     if (!userId) {
       return apiError('User tidak teridentifikasi', 401);
     }
 
-    // Calculate totals & collect ingredient data
-    let totalPrice = 0;
-    const itemDetails = [];
+    const order = await buildOrder(prisma, items);
+    const { totalPrice, itemDetails, needs, ingredientById } = order;
 
-    for (const item of items) {
-      const menu = await prisma.menu.findUnique({
-        where: { id: parseInt(item.menuId) },
-        include: {
-          menuIngredients: {
-            include: { ingredient: true },
-          },
-        },
-      });
-
-      if (!menu) {
-        return apiError(`Menu dengan ID ${item.menuId} tidak ditemukan`, 404);
-      }
-
-      const subtotal = menu.price * item.quantity;
-      totalPrice += subtotal;
-
-      itemDetails.push({
-        menuId: menu.id,
-        quantity: item.quantity,
-        subtotal,
-        menuIngredients: menu.menuIngredients,
-      });
+    // --- Validasi stok SEBELUM memproses (semua bahan menu + extra, atomik) ---
+    const stock = new Map([...ingredientById].map(([id, ing]) => [id, Number(ing.stock)]));
+    const insufficient = findInsufficient(needs, stock);
+    if (insufficient.length > 0) {
+      const names = insufficient.map((id) => ingredientById.get(id)?.name || `Bahan #${id}`);
+      return apiError(`Stok tidak cukup: ${names.join(', ')}. Transaksi dibatalkan.`, 400);
     }
 
-    // --- Validasi stok SEBELUM memproses (Section 4 - atomic validation) ---
-    // Build menuCompositions map: menuId -> [{bahanId, jumlah}]
-    const menuCompositions = {};
-    const currentStock = {};
-
-    for (const detail of itemDetails) {
-      menuCompositions[detail.menuId] = detail.menuIngredients.map((mi) => ({
-        bahanId: String(mi.ingredientId),
-        jumlah: Number(mi.quantity),
-      }));
-      for (const mi of detail.menuIngredients) {
-        currentStock[String(mi.ingredientId)] = Number(mi.ingredient.stock);
-      }
-    }
-
-    const cartForValidation = itemDetails.map((d) => ({
-      menuId: d.menuId,
-      qty: d.quantity,
-    }));
-
-    const stockValidation = validateStockForTransaction(
-      cartForValidation,
-      menuCompositions,
-      currentStock
-    );
-
-    if (!stockValidation.valid) {
-      // Ambil nama bahan yang kurang untuk pesan error yang jelas
-      const insufficientNames = stockValidation.errors.map((e) => {
-        const mi = itemDetails
-          .flatMap((d) => d.menuIngredients)
-          .find((mi) => String(mi.ingredientId) === e.bahanId);
-        return mi?.ingredient?.name || `Bahan #${e.bahanId}`;
-      });
-      return apiError(
-        `Stok tidak cukup: ${insufficientNames.join(', ')}. Transaksi dibatalkan.`,
-        400
-      );
-    }
-    // --- End validasi stok ---
-
-    const discountAmount = parseInt(discount) || 0;
+    const discountAmount = Math.min(Math.max(0, parseInt(discount) || 0), totalPrice);
     const finalPrice = calcFinalTotal(totalPrice, discountAmount);
-    const paid = parseInt(amountPaid) || finalPrice;
+    const paid = finalPrice === 0 ? 0 : parseInt(amountPaid) || finalPrice;
+    const method = paymentMethod || 'Cash';
+
+    // Catatan diskon wajib diisi kalau ada diskon, supaya terbaca di laporan
+    const discountNote = typeof body.discountNote === 'string' ? body.discountNote.trim().slice(0, 255) : '';
+    if (discountAmount > 0 && !discountNote) {
+      return apiError('Isi catatan diskon (contoh: makan karyawan, keluarga, promo)', 400);
+    }
 
     // Date string for order number
     const now = new Date();
@@ -149,72 +99,60 @@ export async function POST(request) {
     const yyyy = now.getFullYear();
     const dateStr = `${dd}${mm}${yyyy}`;
 
-    // Use transaction for atomicity
-    const result = await prisma.$transaction(async (tx) => {
-      // Create transaction first (orderNumber will be set after)
-      const transaction = await tx.transaction.create({
-        data: {
-          orderNumber: `TEMP-${Date.now()}`,
-          userId: parseInt(userId),
-          totalPrice,
-          discount: discountAmount,
-          finalPrice,
-          amountPaid: paid,
-          paymentMethod: paymentMethod || 'Cash',
-          status: 'COMPLETED',
-          details: {
-            create: itemDetails.map((item) => ({
-              menuId: item.menuId,
-              quantity: item.quantity,
-              subtotal: item.subtotal,
-            })),
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const transaction = await tx.transaction.create({
+          data: {
+            orderNumber: `TEMP-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            userId: parseInt(userId),
+            totalPrice,
+            discount: discountAmount,
+            finalPrice,
+            amountPaid: paid,
+            paymentMethod: method,
+            status: 'COMPLETED',
+            discountNote: discountAmount > 0 ? discountNote : null,
+            details: { create: detailCreateData(itemDetails) },
           },
-        },
-      });
+        });
 
-      // Generate order number using the real transaction ID
-      const orderNumber = `ORD${transaction.id}-${dateStr}`;
-
-      // Update with real order number
-      const updated = await tx.transaction.update({
-        where: { id: transaction.id },
-        data: { orderNumber },
-        include: {
-          details: {
-            include: { menu: { select: { name: true } } },
-          },
-          user: { select: { name: true } },
-        },
-      });
-
-      // Reduce ingredient stock (validated above - stock is sufficient)
-      for (const item of itemDetails) {
-        for (const mi of item.menuIngredients) {
-          await tx.ingredient.update({
-            where: { id: mi.ingredientId },
-            data: {
-              stock: { decrement: mi.quantity * item.quantity },
+        const orderNumber = `ORD${transaction.id}-${dateStr}`;
+        const updated = await tx.transaction.update({
+          where: { id: transaction.id },
+          data: { orderNumber },
+          include: {
+            details: {
+              include: {
+                menu: { select: { name: true } },
+                extras: { select: { extraId: true, name: true, price: true, quantity: true } },
+              },
             },
-          });
-        }
-      }
+            user: { select: { name: true } },
+          },
+        });
 
-      // Log
-      await tx.log.create({
-        data: {
-          userId: parseInt(userId),
-          action: 'CREATE_TRANSACTION',
-          detail: `Transaksi ${orderNumber} - Total: Rp${finalPrice}`,
-        },
-      });
+        // Potong stok semua bahan dalam satu query (sudah divalidasi cukup di atas)
+        await applyStockDelta(tx, needs);
 
-      return updated;
-    });
+        await tx.log.create({
+          data: {
+            userId: parseInt(userId),
+            action: 'CREATE_TRANSACTION',
+            detail: discountAmount > 0
+              ? `Transaksi ${orderNumber} - Total: Rp${finalPrice} (diskon Rp${discountAmount}: ${discountNote})`
+              : `Transaksi ${orderNumber} - Total: Rp${finalPrice}`,
+          },
+        });
+
+        return updated;
+      },
+      { timeout: 15000 }
+    );
 
     return apiResponse(result, 201);
   } catch (error) {
+    if (error instanceof OrderError) return apiError(error.message, error.status);
     console.error('Create transaction error:', error);
     return apiError('Gagal membuat transaksi: ' + (error.message || ''), 500);
   }
 }
-
