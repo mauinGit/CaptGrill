@@ -2847,3 +2847,38 @@ tbody tr:last-child td {
   .act-field { flex: 1 1 140px; min-width: 0; }
   .act-item-highlight { margin: 0 -8px; padding: 12px 8px; }
 }
+
+/* ===================== Menu terlaris per kategori ===================== */
+.best-cats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.best-cat {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+  padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--border);
+  background: var(--bg-card); color: var(--text-primary); cursor: pointer; transition: var(--transition); min-width: 0;
+}
+.best-cat:hover { border-color: var(--primary); }
+.best-cat.active { border-color: var(--primary); background: var(--primary-glow); box-shadow: inset 0 0 0 1px var(--primary); }
+.best-cat-name { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--text-secondary); }
+.best-cat.active .best-cat-name { color: var(--primary); }
+.best-cat-qty { font-size: 16px; font-weight: 800; }
+.best-cat-rev { font-size: 11px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.best-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.best-row {
+  display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; align-items: center;
+  padding: 10px 14px; border-radius: var(--radius-md); background: var(--bg-secondary); border: 1px solid var(--border-light);
+}
+.best-row.top { background: linear-gradient(135deg, rgba(251,217,83,0.12), rgba(251,217,83,0.04)); border-color: rgba(251,217,83,0.3); }
+.best-rank { width: 28px; height: 28px; border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; }
+.best-rank.rank-1 { background: #fbd953; color: #92400e; }
+.best-rank.rank-2 { background: #e2e8f0; color: #374151; }
+.best-rank.rank-3 { background: #fed7aa; color: #374151; }
+.best-rank.rank-4 { background: var(--bg-tertiary); color: var(--text-secondary); }
+.best-name { display: flex; flex-direction: column; min-width: 0; }
+.best-name strong { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.best-name span { font-size: 11px; color: var(--text-tertiary); display: inline-flex; align-items: center; gap: 3px; }
+.best-figures { display: flex; flex-direction: column; align-items: flex-end; }
+.best-figures strong { font-size: 15px; font-weight: 700; color: var(--primary); }
+.best-figures span { font-size: 11px; color: var(--text-tertiary); }
+
+@media (max-width: 767px) {
+  .best-cats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

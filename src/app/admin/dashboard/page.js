@@ -121,6 +121,75 @@ function DeltaBadge({ today, yesterday }) {
   );
 }
 
+// Menu terlaris hari ini, bisa dilihat per kategori (Makanan, Minuman, Snack)
+// beserta jumlah porsi dan pendapatan tiap kategori.
+const CATEGORY_ORDER = ['Makanan', 'Minuman', 'Snack'];
+const categoryIcon = (c) => (c === 'Minuman' ? 'cup' : c === 'Snack' ? 'fries' : 'burger');
+
+function BestSellers({ items }) {
+  const [active, setActive] = useState('Semua');
+
+  const categories = [...CATEGORY_ORDER, ...new Set(items.map((i) => i.category || 'Lainnya').filter((c) => !CATEGORY_ORDER.includes(c)))];
+  const summary = categories.map((c) => {
+    const list = items.filter((i) => (i.category || 'Lainnya') === c);
+    return { name: c, qty: list.reduce((n, i) => n + i.totalQty, 0), revenue: list.reduce((n, i) => n + i.totalRevenue, 0) };
+  });
+  const all = { name: 'Semua', qty: items.reduce((n, i) => n + i.totalQty, 0), revenue: items.reduce((n, i) => n + i.totalRevenue, 0) };
+  const shown = active === 'Semua' ? items : items.filter((i) => (i.category || 'Lainnya') === active);
+
+  return (
+    <div className="card" style={{ marginBottom: '24px' }}>
+      <div className="card-header">
+        <h3 className="card-title"><Icon name="trophy" /> Menu Terlaris Hari Ini</h3>
+      </div>
+
+      <div className="best-cats" role="tablist" aria-label="Kategori menu">
+        {[all, ...summary].map((c) => (
+          <button
+            key={c.name}
+            type="button"
+            role="tab"
+            aria-selected={active === c.name}
+            className={`best-cat${active === c.name ? ' active' : ''}`}
+            onClick={() => setActive(c.name)}
+          >
+            <span className="best-cat-name">
+              {c.name !== 'Semua' && <Icon name={categoryIcon(c.name)} />} {c.name}
+            </span>
+            <span className="best-cat-qty">{c.qty} porsi</span>
+            <span className="best-cat-rev">{formatCurrency(c.revenue)}</span>
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-tertiary)' }}>
+          <div style={{ fontSize: '32px', marginBottom: '8px' }}><Icon name="inbox" /></div>
+          <p style={{ fontSize: '14px' }}>
+            {active === 'Semua' ? 'Belum ada penjualan hari ini' : `Belum ada penjualan ${active.toLowerCase()} hari ini`}
+          </p>
+        </div>
+      ) : (
+        <ol className="best-list">
+          {shown.map((item, i) => (
+            <li key={item.name} className={`best-row${i === 0 ? ' top' : ''}`}>
+              <span className={`best-rank rank-${Math.min(i + 1, 4)}`}>{i + 1}</span>
+              <div className="best-name">
+                <strong>{item.name}</strong>
+                {active === 'Semua' && <span><Icon name={categoryIcon(item.category)} /> {item.category || 'Lainnya'}</span>}
+              </div>
+              <div className="best-figures">
+                <strong>{item.totalQty} porsi</strong>
+                <span>{formatCurrency(item.totalRevenue)}</span>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 // Kartu "Aktivitas Karyawan": kegiatan akun kasir (produksi bahan, absensi, dll.)
 // (penjualan dan login tidak ditampilkan di sini karena jumlahnya sangat banyak)
 function RecentActivity() {
@@ -244,61 +313,7 @@ export default function AdminDashboard() {
         <LineChart data={data.chartData} />
       </div>
 
-      {/* Menu Terlaris Hari Ini */}
-      <div className="card" style={{ marginBottom: '24px' }}>
-        <div className="card-header">
-          <h3 className="card-title"><Icon name="trophy" /> Menu Terlaris Hari Ini</h3>
-        </div>
-        {!data.menuSales || data.menuSales.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-tertiary)' }}>
-            <div style={{ fontSize: '32px', marginBottom: '8px' }}><Icon name="inbox" /></div>
-            <p style={{ fontSize: '14px' }}>Belum ada penjualan hari ini</p>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {data.menuSales.map((item, i) => (
-              <div
-                key={item.name}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '10px 14px',
-                  background: i === 0
-                    ? 'linear-gradient(135deg, rgba(251,217,83,0.12), rgba(251,217,83,0.04))'
-                    : 'var(--bg-secondary)',
-                  borderRadius: 'var(--radius-md)',
-                  border: i === 0 ? '1px solid rgba(251,217,83,0.3)' : '1px solid var(--border-light)',
-                  transition: 'var(--transition)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <span style={{
-                    width: '28px', height: '28px', borderRadius: 'var(--radius-sm)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: '12px', fontWeight: '800',
-                    background: i === 0 ? '#fbd953' : i === 1 ? '#e2e8f0' : i === 2 ? '#fed7aa' : 'var(--bg-tertiary)',
-                    color: i === 0 ? '#92400e' : i < 3 ? '#374151' : 'var(--text-secondary)',
-                    flexShrink: 0,
-                  }}>
-                    {i + 1}
-                  </span>
-                  <div>
-                    <div style={{ fontWeight: '600', fontSize: '14px', color: 'var(--text-primary)' }}>{item.name}</div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>
-                      <Icon name={item.category === 'Minuman' ? 'cup' : item.category === 'Snack' ? 'fries' : 'burger'} /> {item.category}
-                    </div>
-                  </div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontWeight: '700', fontSize: '15px', color: 'var(--primary)' }}>{item.totalQty} porsi</div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>{formatCurrency(item.totalRevenue)}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <BestSellers items={data.menuSales || []} />
 
       {/* Stok Menipis */}
       <div className="card">

@@ -8,7 +8,7 @@ export const ACTIVITY_CATEGORIES = [
   { key: 'stok', label: 'Stok Bahan', actions: ['ADJUST_STOCK', 'RESTOCK_INGREDIENT'] },
   { key: 'penjualan', label: 'Penjualan', actions: ['CREATE_TRANSACTION', 'UPDATE_TRANSACTION', 'CANCEL_TRANSACTION'] },
   { key: 'pengeluaran', label: 'Pengeluaran', actions: ['CREATE_EXPENSE', 'UPDATE_EXPENSE', 'DELETE_EXPENSE'] },
-  { key: 'absensi', label: 'Absensi', actions: ['ATTENDANCE', 'REJECT_ATTENDANCE'] },
+  { key: 'absensi', label: 'Absensi', actions: ['ATTENDANCE', 'REJECT_ATTENDANCE', 'DELETE_ATTENDANCE'] },
   { key: 'gaji', label: 'Gaji', actions: ['CREATE_SALARY', 'PAY_SALARY'] },
   {
     key: 'data',
@@ -150,6 +150,8 @@ export function describeActivity(log) {
       if (!m) break;
       return { ...base, tone: 'red', title: `menolak absensi ${m[1]}`, lines: [`Alasan: ${m[2]}`] };
     }
+    case 'DELETE_ATTENDANCE':
+      return { ...base, tone: 'red', title: 'menghapus data absensi', lines: [detail.replace(/^Menghapus /, '')] };
     case 'CREATE_SALARY': {
       m = detail.match(/^Menghitung gaji (.+?) periode (\S+): Total=Rp(\d+)(.*)$/);
       if (!m) break;
